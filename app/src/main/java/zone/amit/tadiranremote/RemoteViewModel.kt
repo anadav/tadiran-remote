@@ -4,10 +4,12 @@ import android.app.Application
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,6 +24,10 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     private val sender = IrSender(app)
     private var pending: Job? = null
 
+    init {
+        AcTimer.restore(app)
+    }
+
     var state by mutableStateOf(AcState.load(prefs))
         private set
 
@@ -35,16 +41,21 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     var sentCount by mutableIntStateOf(0)
         private set
 
+    /** The lab's flipped bits per frame byte, and the probes sent so far, newest first. */
+    var probeMasks by mutableStateOf(IntArray(TadiranProtocol.FRAME_BYTES))
+    val probesSent = mutableStateListOf<String>()
+
     val hasEmitter: Boolean get() = sender.available
 
     // The timer fires in TimerReceiver, possibly while the app is open: pick up its changes.
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
         state = AcState.load(p)
         timer = AcTimer.load(p)
-        if (key == AcTimer.KEY_LAST_EVENT) status = p.getString(key, null).orEmpty()
+        if (key == AcTimer.KEY_LAST_EVENT) showTimerEvent()
     }
 
     init {
+        showTimerEvent()
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
     }
 
@@ -52,10 +63,14 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
     }
 
-    override fun setMode(mode: Mode) = change {
-        // Fan mode has no Auto speed.
-        it.copy(mode = mode, fan = if (mode == Mode.Fan && it.fan == Fan.Auto) Fan.Low else it.fan)
+    /** Shows what the timer did, once: it may have fired while the app was not running. */
+    private fun showTimerEvent() {
+        val event = prefs.getString(AcTimer.KEY_LAST_EVENT, null) ?: return
+        status = event
+        prefs.edit().remove(AcTimer.KEY_LAST_EVENT).apply()
     }
+
+    override fun setMode(mode: Mode) = change { it.copy(mode = mode) }
 
     override fun setFan(fan: Fan) = change { it.copy(fan = fan) }
 
@@ -67,11 +82,14 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
 
     override fun togglePower() {
         update(state.copy(power = !state.power))
-        send(TadiranProtocol.encode(state), state.describe(), debounce = false)
+        resend()
     }
 
     /** Re-sends the current state, for when the AC was changed by its own remote. */
-    override fun resend() = send(TadiranProtocol.encode(state), state.describe(), debounce = false)
+    override fun resend() {
+        pending?.cancel()
+        pending = viewModelScope.launch { transmitState() }
+    }
 
     override fun setTimer(minutes: Int, turnOn: Boolean) {
         val timer = AcTimer(System.currentTimeMillis() + minutes * 60_000L, turnOn)
@@ -84,17 +102,26 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         status = "Timer cancelled"
     }
 
-    /** Sends a hand-edited frame from the lab screen; the checksum is recomputed. */
+    /** Sends a hand-edited frame from the lab screen. */
     fun sendProbe(frame: ByteArray) {
-        val fixed = TadiranProtocol.withChecksum(frame)
-        send(fixed, TadiranProtocol.hex(fixed), debounce = false)
+        pending?.cancel()
+        pending = viewModelScope.launch {
+            val hex = TadiranProtocol.hex(frame)
+            if (transmit(frame, hex)) probesSent.add(0, hex)
+        }
     }
 
     private fun change(transform: (AcState) -> AcState) {
         val next = transform(state)
         if (next == state) return
         update(next)
-        if (state.power) send(TadiranProtocol.encode(state), state.describe(), debounce = true)
+        if (!state.power) return
+        pending?.cancel()
+        pending = viewModelScope.launch {
+            delay(DEBOUNCE_MS)
+            // The timer may have turned the AC off meanwhile; don't turn it back on.
+            if (state.power) transmitState()
+        }
     }
 
     private fun update(next: AcState) {
@@ -102,19 +129,24 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         state.save(prefs)
     }
 
-    private fun send(frame: ByteArray, label: String, debounce: Boolean) {
-        pending?.cancel()
-        pending = viewModelScope.launch {
-            if (debounce) delay(DEBOUNCE_MS)
-            status = if (!sender.available) {
-                "This phone has no IR emitter"
-            } else try {
-                withContext(Dispatchers.IO) { sender.send(frame) }
-                sentCount++
-                "Sent: $label"
-            } catch (e: Exception) {
-                "Send failed: ${e.message}"
-            }
+    private suspend fun transmitState() = transmit(TadiranProtocol.encode(state), state.describe())
+
+    /** Sends [frame] and reports it as [label]; returns whether it was sent. */
+    private suspend fun transmit(frame: ByteArray, label: String): Boolean {
+        if (!sender.available) {
+            status = "This phone has no IR emitter"
+            return false
+        }
+        return try {
+            withContext(Dispatchers.IO) { sender.send(frame) }
+            sentCount++
+            status = "Sent: $label"
+            true
+        } catch (e: CancellationException) {
+            throw e // Replaced by a newer send, which reports its own result.
+        } catch (e: Exception) {
+            status = "Send failed: ${e.message}"
+            false
         }
     }
 }

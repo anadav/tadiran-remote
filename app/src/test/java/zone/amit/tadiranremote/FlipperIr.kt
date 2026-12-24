@@ -1,29 +1,19 @@
 package zone.amit.tadiranremote
 
-/** A raw IR signal from a Flipper .ir file: carrier frequency and mark/space durations in µs. */
-class IrSignal(val frequency: Int, val pattern: IntArray)
-
 /**
- * Parses the raw signals of a Flipper "IR signals file" into a name -> signal map.
+ * Parses a Flipper "IR signals file" into a map from signal name to mark/space durations in µs.
  * Only `type: raw` signals are supported; that is all the SmartIR fixture contains.
  */
-fun parseFlipperIr(text: String): Map<String, IrSignal> {
-    val signals = LinkedHashMap<String, IrSignal>()
+fun parseFlipperIr(text: String): Map<String, IntArray> {
+    val signals = LinkedHashMap<String, IntArray>()
     var name: String? = null
-    var frequency = 38000
     for (line in text.lineSequence()) {
-        val key = line.substringBefore(':').trim()
         val value = line.substringAfter(':', "").trim()
-        when (key) {
-            "name" -> {
-                name = value
-                frequency = 38000
-            }
-            "frequency" -> frequency = value.toInt()
+        when (line.substringBefore(':').trim()) {
+            "name" -> name = value
             "data" -> {
                 val pattern = value.split(' ').filter { it.isNotEmpty() }.map { it.toInt() }
-                signals[requireNotNull(name) { "data line before any name" }] =
-                    IrSignal(frequency, pattern.toIntArray())
+                signals[requireNotNull(name) { "data line before any name" }] = pattern.toIntArray()
                 name = null
             }
         }

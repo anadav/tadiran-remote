@@ -12,6 +12,9 @@ import java.util.Date
 
 const val PREFS = "ac_state"
 
+/** A timer the phone could not fire on time is still sent if it is at most this late. */
+private const val MAX_LATE_MS = 15 * 60_000L
+
 /** A pending "turn the AC on/off at [atMillis]" sent by the phone itself. */
 data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     fun describe(): String {
@@ -22,6 +25,8 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     companion object {
         private const val KEY_AT = "timer_at"
         private const val KEY_ON = "timer_on"
+
+        /** What the timer did, until [RemoteViewModel] shows it. */
         const val KEY_LAST_EVENT = "timer_last_event"
 
         fun load(prefs: SharedPreferences): AcTimer? {
@@ -40,10 +45,25 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
         }
 
         /**
+         * Re-arms the saved timer, because Android drops alarms on reboot and on force-stop.
+         * Arming twice is harmless, and a time that has just passed fires at once.
+         */
+        fun restore(context: Context) {
+            val prefs = prefs(context)
+            val timer = load(prefs) ?: return
+            if (System.currentTimeMillis() - timer.atMillis <= MAX_LATE_MS) {
+                arm(context, timer.atMillis)
+            } else {
+                cancel(context)
+                prefs.edit().putString(KEY_LAST_EVENT, "Timer missed: ${timer.describe()}").apply()
+            }
+        }
+
+        /**
          * setAlarmClock is the alarm type least affected by Doze and vendor battery savers;
          * it also shows the alarm icon in the status bar while the timer is set.
          */
-        internal fun arm(context: Context, atMillis: Long) {
+        private fun arm(context: Context, atMillis: Long) {
             val alarms = context.getSystemService(AlarmManager::class.java)
             val show = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
@@ -64,30 +84,26 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     }
 }
 
-/** Fires the timer: sends the AC state with power switched, and records it. */
+/** Fires the timer: sends the AC state with power switched, and records the result. */
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = AcTimer.prefs(context)
         val timer = AcTimer.load(prefs) ?: return
         AcTimer.cancel(context)
         val state = AcState.load(prefs).copy(power = timer.turnOn)
-        state.save(prefs)
         val result = try {
             IrSender(context).send(state)
-            "Timer: sent ${state.describe()}"
+            state.save(prefs)
+            "Timer (${timer.describe()}): sent"
         } catch (e: Exception) {
-            "Timer failed: ${e.message}"
+            "Timer (${timer.describe()}) failed: ${e.message}"
         }
         prefs.edit().putString(AcTimer.KEY_LAST_EVENT, result).apply()
     }
 }
 
-/** Alarms are lost on reboot; re-arm a timer that is still in the future. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        val timer = AcTimer.load(AcTimer.prefs(context)) ?: return
-        if (timer.atMillis > System.currentTimeMillis()) AcTimer.arm(context, timer.atMillis)
-        else AcTimer.cancel(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) AcTimer.restore(context)
     }
 }

@@ -21,19 +21,23 @@ data class AcState(
     val fanApplies: Boolean
         get() = mode != Mode.Dry
 
-    /** Fan mode has no Auto speed; the remote sends Low instead. */
+    /** Fan mode has no Auto speed. */
     val autoFanApplies: Boolean
         get() = mode != Mode.Fan
 
-    /** Turbo ("Max" in IRremoteESP8266) only exists for Cool and Heat. */
+    /** Turbo ("Max" in IRremoteESP8266): "Lo" in Cool and "Hi" in Heat on the Amcor remote. */
     val turboApplies: Boolean
         get() = mode == Mode.Cool || mode == Mode.Heat
+
+    /** The speed the remote really sends: Low in Dry mode, and in Fan mode when Auto is selected. */
+    val effectiveFan: Fan
+        get() = if (!fanApplies || (fan == Fan.Auto && !autoFanApplies)) Fan.Low else fan
 
     fun describe(): String =
         if (!power) "Off"
         else listOfNotNull(
             mode.name,
-            fan.name.takeIf { fanApplies },
+            effectiveFan.name.takeIf { fanApplies },
             "${temp}°",
             "swing".takeIf { swing },
             "turbo".takeIf { turbo && turboApplies },

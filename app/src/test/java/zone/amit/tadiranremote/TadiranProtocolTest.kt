@@ -22,7 +22,8 @@ class TadiranProtocolTest {
     }
 
     private fun stateFor(name: String, frame: ByteArray): AcState {
-        // SmartIR recorded some codes with swing on (byte 6 bits 6-7); that is not in the name.
+        // SmartIR recorded some codes with swing on (byte 6 bits 6-7). The name doesn't say so,
+        // so it is taken from the capture, and these tests don't check the swing bits.
         val swing = frame[6].toInt() and 0xC0 != 0
         if (name == "Off") return AcState(power = false, mode = Mode.Cool, fan = Fan.Mid, temp = 27, swing = swing)
         val (mode, fan, temp) = name.split('_')
@@ -33,8 +34,8 @@ class TadiranProtocolTest {
     fun matchesEveryGoodCapture() {
         val good = captures.filterKeys { it !in BROKEN_CAPTURES }
         assertEquals(301 - BROKEN_CAPTURES.size, good.size)
-        for ((name, signal) in good) {
-            val captured = decode(signal.pattern)
+        for ((name, pattern) in good) {
+            val captured = decode(pattern)
             assertEquals(name, TadiranProtocol.hex(captured),
                 TadiranProtocol.hex(TadiranProtocol.encode(stateFor(name, captured))))
         }
@@ -43,7 +44,7 @@ class TadiranProtocolTest {
     @Test
     fun brokenCapturesAreReallyBroken() {
         for (name in BROKEN_CAPTURES) {
-            val captured = decode(captures.getValue(name).pattern)
+            val captured = decode(captures.getValue(name))
             assertNotEquals(name, TadiranProtocol.hex(captured),
                 TadiranProtocol.hex(TadiranProtocol.encode(stateFor(name, captured))))
         }
@@ -65,6 +66,14 @@ class TadiranProtocolTest {
     fun checksumIsNibbleSum() {
         val off = TadiranProtocol.encode(AcState(power = false, mode = Mode.Cool, fan = Fan.Mid, temp = 27, swing = true))
         assertEquals("01 21 36 00 00 C0 C0 25", TadiranProtocol.hex(off))
+    }
+
+    /** Lo and Hi from the Amcor remote (IRremoteESP8266 issue #834), apart from byte 5's low nibble. */
+    @Test
+    fun turboMatchesAmcorCaptures() {
+        fun turbo(mode: Mode) = TadiranProtocol.hex(TadiranProtocol.encode(AcState(power = true, mode = mode, turbo = true)))
+        assertEquals("01 41 18 00 00 33 03 18", turbo(Mode.Cool)) // captured: 01 41 18 00 00 30 03 15
+        assertEquals("01 42 40 00 00 33 03 14", turbo(Mode.Heat)) // captured: 01 42 40 00 00 30 03 11
     }
 
     @Test

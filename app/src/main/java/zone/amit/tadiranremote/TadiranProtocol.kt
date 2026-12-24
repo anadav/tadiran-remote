@@ -9,17 +9,26 @@ package zone.amit.tadiranremote
  *   1  fan << 4 | mode          mode: 1 Cool, 2 Heat, 3 Fan, 4 Dry, 5 Auto
  *                               fan:  1 Low, 2 Mid, 3 High, 4 Auto
  *   2  temperature << 1         °C
- *   3  0x00                     unknown (timer?)
- *   4  0x00                     unknown (timer?)
- *   5  power << 4 | x           power: 0x3 on, 0xC off; x: see [encode]
+ *   3  0x00                     unknown (off-timer?)
+ *   4  0x00                     unknown (off-timer?)
+ *   5  power << 4 | energy      power: 0x3 on, 0xC off; energy: see [encode]
  *   6  swing (bits 6-7) | turbo (bits 0-1)
  *   7  sum of the nibbles of bytes 0-6
  *
- * Observed on a TAC 297 unit (2026-10): swing and turbo frames are accepted (the AC
- * beeps) but change nothing; flipping single bits in bytes 3-5 changes nothing visible
- * (no timer); a frame with byte 6 bits 4 and 5 both set is ignored.
+ * The off-timer ("השהיה") is in the signal: the remote sets it in half-hour steps, sends it
+ * once when confirmed, and the AC then shows it. The encoding is unknown; bytes 3-4 are zero
+ * in every public capture, none of which was made with the timer set. The best lead is a
+ * comment in github.com/amirlanesman/tadiran-ac-esphome (same layout, probably the wired
+ * link): byte 4 = "timer settings", byte 3 = "shabat mode", power 0x2 = "on timer". So try
+ * power 0x2 together with a half-hour count in byte 4. Not tested yet.
  *
- * Timings are the medians of the SmartIR captures of the real remote.
+ * Observed on a TAC 297 unit (2026-10): swing and turbo frames are accepted (the AC
+ * beeps) but change nothing; flipping single bits in bytes 3-5 changes nothing visible;
+ * a frame with byte 6 bits 4 and 5 both set is ignored. Turbo was tested only with the
+ * selected temperature, not with the 12°/32° that [encode] sends now. Those single-bit
+ * tests do not rule out a timer that needs several bits, and never touched the power nibble.
+ *
+ * Timings are round values within the range of the SmartIR captures; the AC accepts them.
  */
 object TadiranProtocol {
     const val FREQUENCY = 38000
@@ -33,17 +42,27 @@ object TadiranProtocol {
     private const val GAP = 25000
     private const val FRAMES = 2
 
+    private const val TURBO_COOL_TEMP = 12
+    private const val TURBO_HEAT_TEMP = 32
+
     fun encode(state: AcState): ByteArray {
         val fixedSpeedCoolHeat =
             (state.mode == Mode.Cool || state.mode == Mode.Heat) && state.fan != Fan.Auto
         val turbo = state.turbo && state.turboApplies
+        // Remotes that have turbo send it as a temperature past the end of the scale.
+        val temp = when {
+            !turbo -> state.temp
+            state.mode == Mode.Cool -> TURBO_COOL_TEMP
+            else -> TURBO_HEAT_TEMP
+        }
         val bytes = intArrayOf(
             0x01,
-            fanCode(state) shl 4 or modeCode(state.mode),
-            state.temp shl 1,
+            fanCode(state.effectiveFan) shl 4 or modeCode(state.mode),
+            temp shl 1,
             0x00,
             0x00,
-            // The real remote sends low nibble 0 for Cool/Heat at a fixed fan speed, else 3.
+            // Low nibble: on the Tadiran Wind 50 remote it is the energy setting (0 auto, 2 night,
+            // 3 none). Here it copies SmartIR 1345: 0 for Cool/Heat at a fixed fan speed, else 3.
             (if (state.power) 0x30 else 0xC0) or (if (fixedSpeedCoolHeat) 0x0 else 0x3),
             (if (state.swing) 0xC0 else 0) or (if (turbo) 0x03 else 0),
             0,
@@ -87,15 +106,10 @@ object TadiranProtocol {
         Mode.Auto -> 5
     }
 
-    /** The real remote sends Low in Dry mode, and in Fan mode when Auto is selected. */
-    private fun fanCode(state: AcState): Int = when {
-        state.mode == Mode.Dry -> 1
-        state.mode == Mode.Fan && state.fan == Fan.Auto -> 1
-        else -> when (state.fan) {
-            Fan.Low -> 1
-            Fan.Mid -> 2
-            Fan.High -> 3
-            Fan.Auto -> 4
-        }
+    private fun fanCode(fan: Fan): Int = when (fan) {
+        Fan.Low -> 1
+        Fan.Mid -> 2
+        Fan.High -> 3
+        Fan.Auto -> 4
     }
 }

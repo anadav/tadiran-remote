@@ -53,8 +53,9 @@ class ScreenshotTest {
     }
 
     @Test
-    fun lab() = captureRoboImage("build/screenshots/lab.png") {
-        AppTheme { LabScreen(RemoteViewModel(RuntimeEnvironment.getApplication()), onBack = {}) }
+    fun lab() {
+        val vm = RemoteViewModel(RuntimeEnvironment.getApplication())
+        captureRoboImage("build/screenshots/lab.png") { AppTheme { LabScreen(vm, onBack = {}) } }
     }
 
     @Test

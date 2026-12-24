@@ -20,14 +20,16 @@ end on.
   Auto. In Dry mode the fan selector is disabled, and Fan mode has no Auto speed, because
   the real remote behaves that way.
 - **Swing** and **Turbo** are *experimental*. Their bits come from other Tadiran and Amcor
-  projects. On the TAC 297 unit they were tested on, the AC accepts them (it beeps), but
-  they have no visible effect.
+  projects. On the TAC 297 unit they were tested on, the AC accepted them (it beeped), but
+  they had no visible effect. Turbo has since been changed to match the original Amcor
+  codes, which also set the temperature to 12° or 32°; that version is untested.
 - **Timer:** turn the AC off or on in 15 minutes to 8 hours. The *phone* sends the code at
   that time, so leave it facing the AC. It uses an alarm-clock alarm (the alarm icon shows
-  in the status bar), and it is re-scheduled after a reboot. On Xiaomi phones, allow
+  in the status bar). After a reboot it is re-scheduled once you unlock the phone; a timer
+  missed by more than 15 minutes is reported instead of sent. On Xiaomi phones, allow
   Autostart and set Battery saver to "No restrictions" for the app.
-- **Lab** (flask icon) helps find the AC's own timer. It sends the current state with
-  chosen bits flipped in the bytes nobody has decoded, so you can watch how the AC reacts.
+- **Lab** (flask icon) helps find the AC's own off-timer. It sends the current state with
+  chosen bits flipped, so you can watch how the AC reacts.
 
 ## Install
 
@@ -41,11 +43,17 @@ IRremoteESP8266's
 [Amcor](https://github.com/crankyoldgit/IRremoteESP8266/blob/master/src/ir_Amcor.h)
 protocol: 8 bytes sent LSB-first, where a long mark is a 1. The full layout is in
 [`TadiranProtocol.kt`](app/src/main/java/zone/amit/tadiranremote/TadiranProtocol.kt).
-Bytes 3–4 are always zero in every known capture, and are probably the timer.
+
+The AC's own off-timer (השהיה) is not decoded yet. The remote sets it in half-hour steps and
+sends it once, when you confirm. Nobody seems to have published a capture with the timer
+set: bytes 3–4 are zero in every known one. The best lead is a comment in
+[tadiran-ac-esphome](https://github.com/amirlanesman/tadiran-ac-esphome) that calls byte 4
+"timer settings" and power value 2 (instead of 3) "on timer". Contributions are welcome.
 
 The unit tests check the encoder against SmartIR's recordings of the real remote
 (`app/src/test/resources/smartir_1345.ir`, from
-[tadiran-irdb](https://github.com/anadav/tadiran-irdb)). 295 of the 301 match byte for byte.
+[tadiran-irdb](https://github.com/anadav/tadiran-irdb)). 295 of the 301 match byte for byte
+(the swing bits are taken from the recording, because its name doesn't include them).
 The other 6 are broken in SmartIR and are fixed by encoding:
 
 - Cool/Auto/17, Auto/Auto/20 and Fan/Mid/23 are bit-shifted, so the checksum is wrong.
