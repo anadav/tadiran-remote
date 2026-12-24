@@ -19,13 +19,17 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean, val switchesAtMillis
     }
 
     /** The time left as the AC counts it: to the nearest 10 minutes, but at least 10. */
-    fun units(): Int {
-        val minutes = ((atMillis - System.currentTimeMillis()) / 60_000.0).roundToInt()
-        return ((minutes + 5) / 10).coerceIn(1, TadiranProtocol.MAX_TIMER)
-    }
+    fun units(): Int =
+        ((atMillis - System.currentTimeMillis()).toDouble() / UNIT_MS).roundToInt().coerceIn(1, TadiranProtocol.MAX_TIMER)
 
-    /** This timer after the AC was just told to count [units]. */
-    fun sent(units: Int) = copy(switchesAtMillis = System.currentTimeMillis() + units * UNIT_MS)
+    /** This timer once the AC is told to count [units]. If it was too close for the AC, it moves. */
+    fun sent(units: Int): AcTimer {
+        val switchesAt = System.currentTimeMillis() + units * UNIT_MS
+        return copy(
+            atMillis = if (switchesAt - atMillis > UNIT_MS / 2 + 60_000) switchesAt else atMillis,
+            switchesAtMillis = switchesAt,
+        )
+    }
 
     companion object {
         const val UNIT_MS = 10 * 60_000L

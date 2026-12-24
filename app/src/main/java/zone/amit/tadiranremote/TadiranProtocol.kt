@@ -49,11 +49,15 @@ object TadiranProtocol {
     private const val TURBO_HEAT_TEMP = 32
 
     /**
-     * The frames that put the AC in [state] and then set its timer to [timerUnits], see [encode].
-     * The state goes first, because what the timer does depends on whether the AC is on.
+     * The frames that put the AC in [state] and set its timer to [timerUnits], see [encode]. A
+     * new timer goes last, because what it does depends on whether the AC is on. Clearing goes
+     * first, so that a timer that ends in between can't undo the state.
      */
-    fun frames(state: AcState, timerUnits: Int?): List<ByteArray> =
-        listOfNotNull(encode(state), timerUnits?.let { encode(state, it) })
+    fun frames(state: AcState, timerUnits: Int?): List<ByteArray> = when (timerUnits) {
+        null -> listOf(encode(state))
+        CLEAR_TIMER -> listOf(encode(state, CLEAR_TIMER), encode(state))
+        else -> listOf(encode(state), encode(state, timerUnits))
+    }
 
     /** With [timerUnits], a timer frame: the time left in units of 10 minutes, or [CLEAR_TIMER]. */
     fun encode(state: AcState, timerUnits: Int? = null): ByteArray {

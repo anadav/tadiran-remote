@@ -26,9 +26,10 @@ end on.
 - **Timer:** pick the time at which the AC should turn off, or on if it is off now, up to 24
   hours ahead. This sets the AC's own timer (השהיה), so the phone isn't needed after that.
   The AC counts in 10-minute steps, so it can switch up to 5 minutes early or late, and the
-  shortest time is 10 minutes. Turning the AC on or off in the app cancels the timer; the
-  original remote may leave it running. For a while after a timer is cancelled, the app
-  repeats the cancellation with every change, in case the AC missed it (two beeps).
+  shortest time is 10 minutes, also when you change a setting shortly before. Turning the
+  AC on or off in the app cancels the timer; the original remote may leave it running. For a
+  while after a timer is cancelled, the app repeats the cancellation with every change, in
+  case the AC missed it (two beeps).
 - **Lab** (flask icon) sends the current state with chosen bits flipped, to find out what
   the undecoded bits do. This is how the AC's timer was found.
 

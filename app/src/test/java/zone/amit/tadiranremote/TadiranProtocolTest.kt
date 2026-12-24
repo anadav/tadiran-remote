@@ -77,13 +77,13 @@ class TadiranProtocolTest {
         assertEquals("01 41 30 00 00 23 00 0E", frame(power = false, units = TadiranProtocol.CLEAR_TIMER))
     }
 
-    /** The AC must be on before an off-timer arrives, and off before an on-timer does. */
+    /** The AC must be on before an off-timer arrives, but an old timer is cleared first. */
     @Test
     fun stateGoesBeforeTheTimer() {
         fun powers(power: Boolean, units: Int?) =
             TadiranProtocol.frames(AcState(power = power), units).map { (it[5].toInt() and 0xFF) shr 4 }
         assertEquals(listOf(0x3, 0x2), powers(power = true, units = 6))
-        assertEquals(listOf(0xC, 0x2), powers(power = false, units = 0))
+        assertEquals(listOf(0x2, 0xC), powers(power = false, units = 0))
         assertEquals(listOf(0x3), powers(power = true, units = null))
     }
 

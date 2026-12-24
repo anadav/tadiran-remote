@@ -27,9 +27,12 @@ class AcTimerTest {
     /** The power nibble and timer byte of each frame sent since the last [sends]. */
     private val sent = mutableListOf<String>()
 
+    private var sendFails = false
+
     private val sender = object : IrSender(app) {
         override val available = true
         override suspend fun send(frames: List<ByteArray>) {
+            check(!sendFails) { "broken" }
             frames.mapTo(sent) { "%X %d".format((it[5].toInt() and 0xFF) shr 4, it[4]) }
         }
     }
@@ -84,10 +87,10 @@ class AcTimerTest {
         vm.startTimer(timerIn(60, turnOn = true))
         sends()
         vm.cancelTimer()
-        assertEquals(listOf("C 0", "2 0"), sends())
+        assertEquals(listOf("2 0", "C 0"), sends())
         assertNull(AcTimer.load(prefs))
         RemoteViewModel(app, sender).resend()
-        assertEquals(listOf("C 0", "2 0"), sends())
+        assertEquals(listOf("2 0", "C 0"), sends())
     }
 
     /** Otherwise the leftover off-timer would turn the AC back on. */
@@ -96,7 +99,7 @@ class AcTimerTest {
         val vm = viewModel(power = true, timerIn(60, turnOn = false))
         vm.togglePower()
         assertNull(vm.timer)
-        assertEquals(listOf("C 0", "2 0"), sends())
+        assertEquals(listOf("2 0", "C 0"), sends())
     }
 
     /** 64 minutes are sent as 60, so the AC switches 4 minutes before the time that was picked. */
@@ -109,6 +112,26 @@ class AcTimerTest {
         val early = picked.atMillis - vm.timer!!.switchesAtMillis
         assertTrue("$early ms", early in 3 * 60_000L..4 * 60_000L)
         assertEquals(picked.atMillis, vm.timer!!.atMillis)
+    }
+
+    /** Within the last minutes a change restarts the AC's countdown at its minimum; show that time. */
+    @Test
+    fun aTimerTooCloseForTheAcMoves() {
+        val vm = viewModel(power = true, timerIn(2, turnOn = false))
+        vm.stepTemp(+1)
+        assertEquals(listOf("3 0", "2 1"), sends())
+        assertEquals(vm.timer!!.switchesAtMillis, vm.timer!!.atMillis)
+        assertTrue(vm.timer!!.atMillis > System.currentTimeMillis() + 9 * 60_000L)
+    }
+
+    @Test
+    fun aTimerThatWasNotSentIsDropped() {
+        sendFails = true
+        val vm = viewModel(power = true)
+        vm.startTimer(timerIn(60, turnOn = false))
+        sends()
+        assertNull(vm.timer)
+        assertNull(AcTimer.load(prefs))
     }
 
     @Test
@@ -128,6 +151,6 @@ class AcTimerTest {
         vm.sendProbe(TadiranProtocol.encode(vm.state, 8))
         assertEquals(listOf("2 8"), sends())
         vm.resend()
-        assertEquals(listOf("C 0", "2 0"), sends())
+        assertEquals(listOf("2 0", "C 0"), sends())
     }
 }

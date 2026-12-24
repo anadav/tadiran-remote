@@ -111,7 +111,10 @@ class RemoteViewModel @JvmOverloads constructor(
 
     override fun startTimer(timer: AcTimer) {
         changeTimer(timer)
-        resend()
+        pending?.cancel()
+        pending = viewModelScope.launch {
+            if (!transmitState()) changeTimer(null) // The AC never got it.
+        }
     }
 
     override fun cancelTimer() {
@@ -124,14 +127,12 @@ class RemoteViewModel @JvmOverloads constructor(
         pending?.cancel()
         pending = viewModelScope.launch {
             val hex = TadiranProtocol.hex(frame)
-            if (transmit(listOf(frame), hex)) {
-                probesSent.add(0, hex)
-                // If the probe set a timer, make "Send normal" clear it.
-                TadiranProtocol.timerUnits(frame)?.let {
-                    val end = System.currentTimeMillis() + it * AcTimer.UNIT_MS
-                    clearTimerUntil = maxOf(clearTimerUntil, end + TIMER_MARGIN_MS)
-                }
+            // If the probe sets a timer, make "Send normal" clear it.
+            TadiranProtocol.timerUnits(frame)?.let {
+                val end = System.currentTimeMillis() + it * AcTimer.UNIT_MS
+                clearTimerUntil = maxOf(clearTimerUntil, end + TIMER_MARGIN_MS)
             }
+            if (transmit(listOf(frame), hex)) probesSent.add(0, hex)
         }
     }
 
@@ -157,13 +158,17 @@ class RemoteViewModel @JvmOverloads constructor(
         state.save(prefs)
     }
 
-    private suspend fun transmitState() {
-        val sending = timer
-        val units = sending?.units()
+    /** Sends the state, and the timer if there is one to set or clear; returns whether it was sent. */
+    private suspend fun transmitState(): Boolean {
+        val before = timer
+        val units = before?.units()
             ?: TadiranProtocol.CLEAR_TIMER.takeIf { System.currentTimeMillis() < clearTimerUntil }
-        val label = listOfNotNull(state.describe(), sending?.describe()).joinToString(" · ")
+        // Restart the countdown before sending, so that the old one can't run out during the send.
+        if (before != null && units != null) changeTimer(before.sent(units))
+        val label = listOfNotNull(state.describe(), timer?.describe()).joinToString(" · ")
         val sent = transmit(TadiranProtocol.frames(state, units), label)
-        if (sent && sending != null && units != null && timer == sending) changeTimer(sending.sent(units))
+        if (!sent && before != null) changeTimer(before)
+        return sent
     }
 
     /** Sends [frames] and reports them as [label]; returns whether they were sent. */
