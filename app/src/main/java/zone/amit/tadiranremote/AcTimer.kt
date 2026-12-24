@@ -19,15 +19,17 @@ const val PREFS = "ac_state"
 private const val MAX_LATE_MS = 15 * 60_000L
 
 /**
- * A pending "turn the AC on/off at [atMillis]". The phone sends the code at that time. While an
- * off-timer is pending, every frame also carries it, so the AC turns itself off even without
- * the phone. An on-timer is handled only by the phone.
+ * A pending "turn the AC on/off at [atMillis]". It is set on the AC (see
+ * [TadiranProtocol.frames]), and the phone also sends the code at that time as a backup.
  */
 data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     fun describe(): String {
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(atMillis))
         return "${if (turnOn) "On" else "Off"} at $time"
     }
+
+    /** The AC can only time a change: turning off when it is on, and on when it is off. */
+    fun changes(state: AcState): Boolean = turnOn != state.power
 
     fun minutesLeft(): Int = ((atMillis - System.currentTimeMillis()) / 60_000.0).roundToInt()
 

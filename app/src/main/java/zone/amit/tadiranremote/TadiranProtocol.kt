@@ -10,15 +10,17 @@ package zone.amit.tadiranremote
  *                               fan:  1 Low, 2 Mid, 3 High, 4 Auto
  *   2  temperature << 1         °C
  *   3  0x00                     unknown
- *   4  off-timer                time left, in 10-minute units; 0 without a timer
- *   5  power << 4 | energy      power: 0x3 on, 0x2 on with off-timer, 0xC off;
+ *   4  timer                    time left, in 10-minute units; 0 without a timer
+ *   5  power << 4 | energy      power: 0x3 on, 0xC off, 0x2 timer;
  *                               energy: see [encode]
  *   6  swing (bits 6-7) | turbo (bits 0-1)
  *   7  sum of the nibbles of bytes 0-6
  *
- * Off-timer ("השהיה"): power 0x2 instead of 0x3, and the time left in byte 4, in 10-minute
- * units. Found by probing a TAC 297 unit (2026-12): byte 4 = 8, 16 and 32 made it show 1, 2
- * and 5 hours (1:20, 2:40 and 5:20 without the minutes). The lead came from a comment in
+ * Timer ("השהיה"): power 0x2, and the time left in byte 4, in 10-minute units. It switches the
+ * AC to the opposite of what it is doing when the frame arrives: one that is on turns off, one
+ * that is off stays off and turns on later. Found by probing a TAC 297 unit (2026-12): byte 4
+ * = 8, 16 and 32 made it show 1, 2 and 5 hours (1:20, 2:40 and 5:20 without the minutes); with
+ * the AC off, power 0x8, 0x4 and 0xD did nothing. The lead came from a comment in
  * github.com/amirlanesman/tadiran-ac-esphome, which also calls byte 3 "shabat mode".
  *
  * Observed on a TAC 297 unit (2026-10): swing and turbo frames are accepted (the AC
@@ -40,15 +42,24 @@ object TadiranProtocol {
     private const val GAP = 25000
     private const val FRAMES = 2
 
-    private const val MAX_OFF_TIMER = 144 // 24 hours
+    private const val MAX_TIMER = 144 // 24 hours
     private const val TURBO_COOL_TEMP = 12
     private const val TURBO_HEAT_TEMP = 32
 
-    /** With [offInMinutes], an AC that is on turns itself off after that time (to the nearest 10 minutes). */
-    fun encode(state: AcState, offInMinutes: Int? = null): ByteArray {
-        val offTimer =
-            if (state.power && offInMinutes != null) ((offInMinutes + 5) / 10).coerceIn(1, MAX_OFF_TIMER) else 0
-        val power = if (!state.power) 0xC0 else if (offTimer > 0) 0x20 else 0x30
+    /**
+     * The frames that put the AC in [state] and set its own [timer], if that would change
+     * [state]. The state goes first, because what a timer frame does depends on whether the AC
+     * is on.
+     */
+    fun frames(state: AcState, timer: AcTimer?): List<ByteArray> = listOfNotNull(
+        encode(state),
+        timer?.takeIf { it.changes(state) }?.let { encode(state, it.minutesLeft()) },
+    )
+
+    /** With [timerMinutes], a timer frame, to the nearest 10 minutes. */
+    fun encode(state: AcState, timerMinutes: Int? = null): ByteArray {
+        val timer = if (timerMinutes != null) ((timerMinutes + 5) / 10).coerceIn(1, MAX_TIMER) else 0
+        val power = if (timer > 0) 0x20 else if (state.power) 0x30 else 0xC0
         val fixedSpeedCoolHeat =
             (state.mode == Mode.Cool || state.mode == Mode.Heat) && state.fan != Fan.Auto
         val turbo = state.turbo && state.turboApplies
@@ -63,7 +74,7 @@ object TadiranProtocol {
             fanCode(state.effectiveFan) shl 4 or modeCode(state.mode),
             temp shl 1,
             0x00,
-            offTimer,
+            timer,
             // Low nibble: on the Tadiran Wind 50 remote it is the energy setting (0 auto, 2 night,
             // 3 none), and clearing either bit shows a moon on a TAC 297 unit's console. Here it
             // copies SmartIR 1345: 0 for Cool/Heat at a fixed fan speed, else 3.

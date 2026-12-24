@@ -19,6 +19,9 @@ import kotlinx.coroutines.withContext
 /** Rapid taps (e.g. + + +) only send the state they end on. */
 private const val DEBOUNCE_MS = 350L
 
+/** Pause between the state and the timer, so that the AC takes them as separate commands. */
+private const val FRAME_GAP_MS = 500L
+
 class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     private val prefs = AcTimer.prefs(app)
     private val sender = IrSender(app)
@@ -95,13 +98,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         val timer = AcTimer.next(hour, minute, turnOn)
         AcTimer.schedule(getApplication(), timer)
         status = "Timer set: ${timer.describe()}"
-        if (state.power) resend() // Tell the AC.
+        if (acNeedsChanges) resend()
     }
 
     override fun cancelTimer() {
         AcTimer.cancel(getApplication())
         status = "Timer cancelled"
-        if (state.power) resend() // A frame without a timer.
+        resend() // The plain state, without a timer.
     }
 
     /** Sends a hand-edited frame from the lab screen. */
@@ -109,20 +112,24 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         pending?.cancel()
         pending = viewModelScope.launch {
             val hex = TadiranProtocol.hex(frame)
-            if (transmit(frame, hex)) probesSent.add(0, hex)
+            if (transmit(listOf(frame), hex)) probesSent.add(0, hex)
         }
     }
+
+    /** While the AC is off, it needs changes only if its timer will turn it on. */
+    private val acNeedsChanges: Boolean
+        get() = state.power || timer?.turnOn == true
 
     private fun change(transform: (AcState) -> AcState) {
         val next = transform(state)
         if (next == state) return
         update(next)
-        if (!state.power) return
+        if (!acNeedsChanges) return
         pending?.cancel()
         pending = viewModelScope.launch {
             delay(DEBOUNCE_MS)
             // The timer may have turned the AC off meanwhile; don't turn it back on.
-            if (state.power) transmitState()
+            if (acNeedsChanges) transmitState()
         }
     }
 
@@ -132,21 +139,24 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     }
 
     private suspend fun transmitState(): Boolean {
-        val offTimer = timer?.takeIf { state.power && !it.turnOn }
+        val acTimer = timer?.takeIf { it.changes(state) }
         return transmit(
-            TadiranProtocol.encode(state, offTimer?.minutesLeft()),
-            listOfNotNull(state.describe(), offTimer?.describe()).joinToString(" · "),
+            TadiranProtocol.frames(state, acTimer),
+            listOfNotNull(state.describe(), acTimer?.describe()).joinToString(" · "),
         )
     }
 
-    /** Sends [frame] and reports it as [label]; returns whether it was sent. */
-    private suspend fun transmit(frame: ByteArray, label: String): Boolean {
+    /** Sends [frames] and reports them as [label]; returns whether they were sent. */
+    private suspend fun transmit(frames: List<ByteArray>, label: String): Boolean {
         if (!sender.available) {
             status = "This phone has no IR emitter"
             return false
         }
         return try {
-            withContext(Dispatchers.IO) { sender.send(frame) }
+            frames.forEachIndexed { i, frame ->
+                if (i > 0) delay(FRAME_GAP_MS)
+                withContext(Dispatchers.IO) { sender.send(frame) }
+            }
             sentCount++
             status = "Sent: $label"
             true

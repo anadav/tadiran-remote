@@ -328,8 +328,8 @@ fun TimerContent(
         Spacer(Modifier.height(20.dp))
         TimePicker(picker)
         Text(
-            if (turnOn) "The phone sends the code at that time, so leave it facing the AC."
-            else "Sets the AC's own timer, to the nearest 10 minutes. The phone also sends Off, as a backup.",
+            if (turnOn != powerIsOn) "Sets the AC's own timer, to the nearest 10 minutes. The phone also sends the code, as a backup."
+            else "The AC is already ${if (powerIsOn) "on" else "off"}, so only the phone will send the code. Leave it facing the AC.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp),

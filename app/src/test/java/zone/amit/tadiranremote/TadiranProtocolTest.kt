@@ -68,9 +68,9 @@ class TadiranProtocolTest {
         assertEquals("01 21 36 00 00 C0 C0 25", TadiranProtocol.hex(off))
     }
 
-    /** The first frame has the same byte 4 and power as one that made a TAC 297 unit show 1 hour. */
+    /** 80 minutes with the AC on, and 160 with it off, are frames that set the timer on a TAC 297 unit. */
     @Test
-    fun offTimerCountsTenMinuteUnits() {
+    fun timerCountsTenMinuteUnits() {
         val cool = AcState(power = true)
         fun frame(state: AcState, minutes: Int?) = TadiranProtocol.hex(TadiranProtocol.encode(state, minutes))
         assertEquals("01 41 30 00 08 23 00 16", frame(cool, 80))
@@ -78,7 +78,23 @@ class TadiranProtocolTest {
         assertEquals("01 41 30 00 06 23 00 14", frame(cool, 57))
         assertEquals("01 41 30 00 01 23 00 0F", frame(cool, 0))
         assertEquals("01 41 30 00 90 23 00 17", frame(cool, 48 * 60))
-        assertEquals(frame(cool.copy(power = false), null), frame(cool.copy(power = false), 60))
+        assertEquals("01 41 30 00 10 23 00 0F", frame(cool.copy(power = false), 160))
+    }
+
+    /** The AC must be on before an off-timer arrives, and off before an on-timer does. */
+    @Test
+    fun timerFollowsTheState() {
+        val on = AcState(power = true)
+        val off = AcState(power = false)
+        fun powers(state: AcState, turnOn: Boolean?): List<Int> {
+            val timer = turnOn?.let { AcTimer(System.currentTimeMillis() + 3_600_000, it) }
+            return TadiranProtocol.frames(state, timer).map { (it[5].toInt() and 0xFF) shr 4 }
+        }
+        assertEquals(listOf(0x3, 0x2), powers(on, turnOn = false))
+        assertEquals(listOf(0xC, 0x2), powers(off, turnOn = true))
+        assertEquals(listOf(0x3), powers(on, turnOn = true))
+        assertEquals(listOf(0xC), powers(off, turnOn = false))
+        assertEquals(listOf(0x3), powers(on, turnOn = null))
     }
 
     /** Lo and Hi from the Amcor remote (IRremoteESP8266 issue #834), apart from byte 5's low nibble. */
