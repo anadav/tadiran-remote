@@ -48,7 +48,7 @@ protocol: 8 bytes sent LSB-first, where a long mark is a 1. The full layout is i
 
 The timer (השהיה) sets the power value to 2 and puts the time left in byte 4, in 10-minute
 units. It means "switch at that time": an AC that is on turns off, and one that is off turns
-on. It was found by probing a real unit, following a comment in
+on. Zero time clears the timer. It was found by probing a real unit, following a comment in
 [tadiran-ac-esphome](https://github.com/amirlanesman/tadiran-ac-esphome). Byte 3 is zero in
 every known capture.
 

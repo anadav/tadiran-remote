@@ -10,22 +10,20 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Rapid taps (e.g. + + +) only send the state they end on. */
 private const val DEBOUNCE_MS = 350L
-
-/** Pause between the state and the timer, so that the AC takes them as separate commands. */
-private const val FRAME_GAP_MS = 500L
 
 class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     private val prefs = AcTimer.prefs(app)
     private val sender = IrSender(app)
     private var pending: Job? = null
+
+    /** The timer was cancelled, but the AC has not been told yet. */
+    private var mustClearTimer = false
 
     init {
         AcTimer.restore(app)
@@ -104,7 +102,8 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     override fun cancelTimer() {
         AcTimer.cancel(getApplication())
         status = "Timer cancelled"
-        resend() // The plain state, without a timer.
+        mustClearTimer = true
+        resend()
     }
 
     /** Sends a hand-edited frame from the lab screen. */
@@ -139,11 +138,14 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     }
 
     private suspend fun transmitState(): Boolean {
-        val acTimer = timer?.takeIf { it.changes(state) }
-        return transmit(
-            TadiranProtocol.frames(state, acTimer),
-            listOfNotNull(state.describe(), acTimer?.describe()).joinToString(" · "),
+        val clearing = mustClearTimer && timer == null
+        val timerText = if (clearing) "timer cancelled" else timer?.takeIf { it.changes(state) }?.describe()
+        val sent = transmit(
+            TadiranProtocol.frames(state, timer?.unitsFor(state) ?: if (clearing) TadiranProtocol.CLEAR_TIMER else null),
+            listOfNotNull(state.describe(), timerText).joinToString(" · "),
         )
+        if (sent) mustClearTimer = false
+        return sent
     }
 
     /** Sends [frames] and reports them as [label]; returns whether they were sent. */
@@ -153,10 +155,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
             return false
         }
         return try {
-            frames.forEachIndexed { i, frame ->
-                if (i > 0) delay(FRAME_GAP_MS)
-                withContext(Dispatchers.IO) { sender.send(frame) }
-            }
+            sender.send(frames)
             sentCount++
             status = "Sent: $label"
             true

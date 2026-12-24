@@ -12,6 +12,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 
 const val PREFS = "ac_state"
 
@@ -30,6 +31,11 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
 
     /** The AC can only time a change: turning off when it is on, and on when it is off. */
     fun changes(state: AcState): Boolean = turnOn != state.power
+
+    /** What to set the AC's timer to while it is in [state]; it must not switch a [state] that is already right. */
+    fun unitsFor(state: AcState): Int =
+        if (changes(state)) ((minutesLeft() + 5) / 10).coerceIn(1, TadiranProtocol.MAX_TIMER)
+        else TadiranProtocol.CLEAR_TIMER
 
     fun minutesLeft(): Int = ((atMillis - System.currentTimeMillis()) / 60_000.0).roundToInt()
 
@@ -102,7 +108,10 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     }
 }
 
-/** Fires the timer: sends the AC state with power switched, and records the result. */
+/**
+ * Fires the timer: sends the AC state with power switched, and records the result. It also clears
+ * the AC's own timer, which may be a few minutes late and would switch the AC back.
+ */
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = AcTimer.prefs(context)
@@ -110,7 +119,7 @@ class TimerReceiver : BroadcastReceiver() {
         AcTimer.cancel(context)
         val state = AcState.load(prefs).copy(power = timer.turnOn)
         val result = try {
-            IrSender(context).send(state)
+            runBlocking { IrSender(context).send(TadiranProtocol.frames(state, TadiranProtocol.CLEAR_TIMER)) }
             state.save(prefs)
             "Timer (${timer.describe()}): sent"
         } catch (e: Exception) {

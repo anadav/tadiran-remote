@@ -44,6 +44,19 @@ class AcTimerTest {
     }
 
     @Test
+    fun unitsAreTenMinutes() {
+        val on = AcState(power = true)
+        fun units(minutes: Int, turnOn: Boolean = false) =
+            AcTimer(System.currentTimeMillis() + minutes * 60_000L, turnOn).unitsFor(on)
+        assertEquals(3, units(30))
+        assertEquals(6, units(57))
+        assertEquals(1, units(0))
+        assertEquals(144, units(24 * 60))
+        // The AC is already on, so its timer must not switch it.
+        assertEquals(TadiranProtocol.CLEAR_TIMER, units(30, turnOn = true))
+    }
+
+    @Test
     fun restoreArmsFutureAndSlightlyLateTimers() {
         for (minutes in listOf(60, -5)) {
             saveWithoutAlarm(minutes)
