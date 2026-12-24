@@ -91,8 +91,8 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         pending = viewModelScope.launch { transmitState() }
     }
 
-    override fun setTimer(minutes: Int, turnOn: Boolean) {
-        val timer = AcTimer(System.currentTimeMillis() + minutes * 60_000L, turnOn)
+    override fun setTimer(hour: Int, minute: Int, turnOn: Boolean) {
+        val timer = AcTimer.next(hour, minute, turnOn)
         AcTimer.schedule(getApplication(), timer)
         status = "Timer set: ${timer.describe()}"
         if (state.power) resend() // Tell the AC.
@@ -134,7 +134,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     private suspend fun transmitState(): Boolean {
         val offTimer = timer?.takeIf { state.power && !it.turnOn }
         return transmit(
-            TadiranProtocol.encode(state, offTimer?.offInMinutes()),
+            TadiranProtocol.encode(state, offTimer?.minutesLeft()),
             listOfNotNull(state.describe(), offTimer?.describe()).joinToString(" · "),
         )
     }

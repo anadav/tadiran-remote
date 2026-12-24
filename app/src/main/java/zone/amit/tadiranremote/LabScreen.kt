@@ -32,7 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** The bytes the lab can edit, and which of their bits are already decoded (shown dimmer). */
-private val KNOWN_BITS = listOf(0x00, 0x77, 0x7E, 0x00, 0xFF, 0xF0, 0xC3)
+private val KNOWN_BITS = listOf(0x00, 0x77, 0x7E, 0x00, 0xFF, 0xF3, 0xC3)
 
 /**
  * Sends the current state with chosen bits flipped, to find what the undecoded bits do by

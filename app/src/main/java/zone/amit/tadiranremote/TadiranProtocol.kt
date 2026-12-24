@@ -65,7 +65,8 @@ object TadiranProtocol {
             0x00,
             offTimer,
             // Low nibble: on the Tadiran Wind 50 remote it is the energy setting (0 auto, 2 night,
-            // 3 none). Here it copies SmartIR 1345: 0 for Cool/Heat at a fixed fan speed, else 3.
+            // 3 none), and clearing either bit shows a moon on a TAC 297 unit's console. Here it
+            // copies SmartIR 1345: 0 for Cool/Heat at a fixed fan speed, else 3.
             power or (if (fixedSpeedCoolHeat) 0x0 else 0x3),
             (if (state.swing) 0xC0 else 0) or (if (turbo) 0x03 else 0),
             0,

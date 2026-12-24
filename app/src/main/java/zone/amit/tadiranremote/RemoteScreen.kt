@@ -11,8 +11,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,8 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
@@ -38,8 +38,8 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -55,10 +55,13 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +80,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 
 private fun Mode.color(): Color = when (this) {
     Mode.Cool -> Color(0xFF1E88E5)
@@ -116,7 +122,7 @@ interface RemoteActions {
     fun setTurbo(on: Boolean)
     fun togglePower()
     fun resend()
-    fun setTimer(minutes: Int, turnOn: Boolean)
+    fun setTimer(hour: Int, minute: Int, turnOn: Boolean)
     fun cancelTimer()
 }
 
@@ -269,69 +275,70 @@ fun RemoteContent(
     }
 
     if (timerSheet) {
-        TimerSheet(
-            timer = timer,
-            powerIsOn = state.power,
-            onSet = { minutes, turnOn -> actions.setTimer(minutes, turnOn); timerSheet = false },
-            onCancel = { actions.cancelTimer(); timerSheet = false },
-            onDismiss = { timerSheet = false },
-        )
+        ModalBottomSheet(
+            onDismissRequest = { timerSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            TimerContent(
+                timer = timer,
+                powerIsOn = state.power,
+                onSet = { hour, minute, turnOn -> actions.setTimer(hour, minute, turnOn); timerSheet = false },
+                onCancel = { actions.cancelTimer(); timerSheet = false },
+            )
+        }
     }
 }
 
-private val TIMER_PRESETS = listOf(15, 30, 60, 90, 120, 180, 240, 360, 480)
+private fun formatMinutes(m: Int): String = listOfNotNull(
+    "${m / 60} h".takeIf { m >= 60 },
+    "${m % 60} min".takeIf { m < 60 || m % 60 != 0 },
+).joinToString(" ")
 
-private fun formatMinutes(m: Int): String = when {
-    m < 60 -> "$m min"
-    m % 60 == 0 -> "${m / 60} h"
-    else -> "${m / 60}.${m % 60 * 10 / 60} h"
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Asks for a clock time, and shows how far away it is. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimerSheet(
+fun TimerContent(
     timer: AcTimer?,
     powerIsOn: Boolean,
-    onSet: (minutes: Int, turnOn: Boolean) -> Unit,
+    onSet: (hour: Int, minute: Int, turnOn: Boolean) -> Unit,
     onCancel: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
-    var turnOn by remember { mutableStateOf(!powerIsOn) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
-            Text("Timer", style = MaterialTheme.typography.titleLarge)
-            Text(
-                if (turnOn) "The phone sends the code at that time, so leave it facing the AC."
-                else "Sets the AC's own timer. The phone also sends Off at that time, as a backup.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-            )
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(false to "Turn off", true to "Turn on").forEachIndexed { i, (on, label) ->
-                    SegmentedButton(
-                        selected = turnOn == on,
-                        onClick = { turnOn = on },
-                        shape = SegmentedButtonDefaults.itemShape(i, 2),
-                        label = { Text(label) },
-                    )
-                }
+    var turnOn by remember { mutableStateOf(timer?.turnOn ?: !powerIsOn) }
+    val initial = remember {
+        if (timer != null) Instant.ofEpochMilli(timer.atMillis).atZone(ZoneId.systemDefault()).toLocalTime()
+        else LocalTime.now().plusHours(1).let { it.withMinute(it.minute / 10 * 10) }
+    }
+    val picker = rememberTimePickerState(initial.hour, initial.minute)
+    val chosen = AcTimer.next(picker.hour, picker.minute, turnOn)
+
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(false to "Turn off at", true to "Turn on at").forEachIndexed { i, (on, label) ->
+                SegmentedButton(
+                    selected = turnOn == on,
+                    onClick = { turnOn = on },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    label = { Text(label) },
+                )
             }
-            Text(
-                "in",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TIMER_PRESETS.forEach { m ->
-                    FilledTonalButton(onClick = { onSet(m, turnOn) }) { Text(formatMinutes(m)) }
-                }
-            }
-            if (timer != null) {
-                Spacer(Modifier.height(16.dp))
-                TextButton(onClick = onCancel) { Text("Cancel timer (${timer.describe()})") }
-            }
+        }
+        Spacer(Modifier.height(20.dp))
+        TimePicker(picker)
+        Text(
+            if (turnOn) "The phone sends the code at that time, so leave it facing the AC."
+            else "Sets the AC's own timer, to the nearest 10 minutes. The phone also sends Off, as a backup.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+        Button(onClick = { onSet(picker.hour, picker.minute, turnOn) }, Modifier.fillMaxWidth()) {
+            Text("${chosen.describe()} (in ${formatMinutes(chosen.minutesLeft())})")
+        }
+        if (timer != null) {
+            TextButton(onClick = onCancel) { Text("Cancel timer (${timer.describe()})") }
         }
     }
 }

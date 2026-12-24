@@ -1,5 +1,6 @@
 package zone.amit.tadiranremote
 
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
@@ -22,7 +23,7 @@ class ScreenshotTest {
         override fun setTurbo(on: Boolean) {}
         override fun togglePower() {}
         override fun resend() {}
-        override fun setTimer(minutes: Int, turnOn: Boolean) {}
+        override fun setTimer(hour: Int, minute: Int, turnOn: Boolean) {}
         override fun cancelTimer() {}
     }
 
@@ -56,6 +57,20 @@ class ScreenshotTest {
     fun lab() {
         val vm = RemoteViewModel(RuntimeEnvironment.getApplication())
         captureRoboImage("build/screenshots/lab.png") { AppTheme { LabScreen(vm, onBack = {}) } }
+    }
+
+    @Test
+    fun timer() = captureRoboImage("build/screenshots/timer.png") {
+        AppTheme {
+            Surface {
+                TimerContent(
+                    timer = AcTimer.next(23, 30, turnOn = false),
+                    powerIsOn = true,
+                    onSet = { _, _, _ -> },
+                    onCancel = {},
+                )
+            }
+        }
     }
 
     @Test

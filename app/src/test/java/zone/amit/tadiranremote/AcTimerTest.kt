@@ -3,6 +3,10 @@ package zone.amit.tadiranremote
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -28,6 +32,16 @@ class AcTimerTest {
     }
 
     private fun lastEvent() = prefs.getString(AcTimer.KEY_LAST_EVENT, null)
+
+    @Test
+    fun nextPicksTodayOrTomorrow() {
+        val now = ZonedDateTime.of(2026, 12, 25, 23, 0, 30, 0, ZoneId.of("Asia/Jerusalem"))
+        fun minutesUntil(hour: Int, minute: Int) =
+            Duration.between(now.toInstant(), Instant.ofEpochMilli(AcTimer.next(hour, minute, false, now).atMillis)).toMinutes()
+        assertEquals(29, minutesUntil(23, 30))
+        assertEquals(7 * 60 + 59, minutesUntil(7, 0))
+        assertEquals(24 * 60 - 1, minutesUntil(23, 0))
+    }
 
     @Test
     fun restoreArmsFutureAndSlightlyLateTimers() {

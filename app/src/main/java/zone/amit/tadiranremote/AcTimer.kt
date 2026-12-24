@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import java.text.DateFormat
+import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.util.Date
 import kotlin.math.roundToInt
 
@@ -19,7 +21,7 @@ private const val MAX_LATE_MS = 15 * 60_000L
 /**
  * A pending "turn the AC on/off at [atMillis]". The phone sends the code at that time. While an
  * off-timer is pending, every frame also carries it, so the AC turns itself off even without
- * the phone.
+ * the phone. An on-timer is handled only by the phone.
  */
 data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     fun describe(): String {
@@ -27,13 +29,18 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
         return "${if (turnOn) "On" else "Off"} at $time"
     }
 
-    /** What to pass to [TadiranProtocol.encode]; null for an on-timer, which only the phone handles. */
-    fun offInMinutes(): Int? =
-        if (turnOn) null else ((atMillis - System.currentTimeMillis()) / 60_000.0).roundToInt()
+    fun minutesLeft(): Int = ((atMillis - System.currentTimeMillis()) / 60_000.0).roundToInt()
 
     companion object {
         private const val KEY_AT = "timer_at"
         private const val KEY_ON = "timer_on"
+
+        /** The next time the clock shows [hour]:[minute]: later today, or tomorrow. */
+        fun next(hour: Int, minute: Int, turnOn: Boolean, now: ZonedDateTime = ZonedDateTime.now()): AcTimer {
+            val today = now.with(LocalTime.of(hour, minute))
+            val at = if (today.isAfter(now)) today else today.plusDays(1)
+            return AcTimer(at.toInstant().toEpochMilli(), turnOn)
+        }
 
         /** What the timer did, until [RemoteViewModel] shows it. */
         const val KEY_LAST_EVENT = "timer_last_event"

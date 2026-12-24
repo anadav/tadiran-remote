@@ -23,7 +23,7 @@ end on.
   projects. On the TAC 297 unit they were tested on, the AC accepted them (it beeped), but
   they had no visible effect. Turbo has since been changed to match the original Amcor
   codes, which also set the temperature to 12° or 32°; that version is untested.
-- **Timer:** turn the AC off or on in 15 minutes to 8 hours. Turning off uses the AC's own
+- **Timer:** pick the time to turn the AC off or on, up to 24 hours ahead. Turning off uses the AC's own
   timer (השהיה), rounded to 10 minutes, and the phone also sends Off at that time as a
   backup. Turning on is done only by the *phone*, so leave it facing the AC. The phone uses
   an alarm-clock alarm (the alarm icon shows in the status bar). After a reboot the alarm is
