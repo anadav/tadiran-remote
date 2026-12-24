@@ -23,13 +23,15 @@ end on.
   projects. On the TAC 297 unit they were tested on, the AC accepted them (it beeped), but
   they had no visible effect. Turbo has since been changed to match the original Amcor
   codes, which also set the temperature to 12° or 32°; that version is untested.
-- **Timer:** turn the AC off or on in 15 minutes to 8 hours. The *phone* sends the code at
-  that time, so leave it facing the AC. It uses an alarm-clock alarm (the alarm icon shows
-  in the status bar). After a reboot it is re-scheduled once you unlock the phone; a timer
-  missed by more than 15 minutes is reported instead of sent. On Xiaomi phones, allow
-  Autostart and set Battery saver to "No restrictions" for the app.
-- **Lab** (flask icon) helps find the AC's own off-timer. It sends the current state with
-  chosen bits flipped, so you can watch how the AC reacts.
+- **Timer:** turn the AC off or on in 15 minutes to 8 hours. Turning off uses the AC's own
+  timer (השהיה), rounded to 10 minutes, and the phone also sends Off at that time as a
+  backup. Turning on is done only by the *phone*, so leave it facing the AC. The phone uses
+  an alarm-clock alarm (the alarm icon shows in the status bar). After a reboot the alarm is
+  re-scheduled once you unlock the phone; one missed by more than 15 minutes is reported
+  instead of sent. On Xiaomi phones, allow Autostart and set Battery saver to "No
+  restrictions" for the app.
+- **Lab** (flask icon) sends the current state with chosen bits flipped, to find out what
+  the undecoded bits do. This is how the AC's timer was found.
 
 ## Install
 
@@ -44,11 +46,10 @@ IRremoteESP8266's
 protocol: 8 bytes sent LSB-first, where a long mark is a 1. The full layout is in
 [`TadiranProtocol.kt`](app/src/main/java/zone/amit/tadiranremote/TadiranProtocol.kt).
 
-The AC's own off-timer (השהיה) is not decoded yet. The remote sets it in half-hour steps and
-sends it once, when you confirm. Nobody seems to have published a capture with the timer
-set: bytes 3–4 are zero in every known one. The best lead is a comment in
-[tadiran-ac-esphome](https://github.com/amirlanesman/tadiran-ac-esphome) that calls byte 4
-"timer settings" and power value 2 (instead of 3) "on timer". Contributions are welcome.
+The off-timer (השהיה) sets the power value to 2 instead of 3 and puts the time left in
+byte 4, in 10-minute units. It was found by probing a real unit, following a comment in
+[tadiran-ac-esphome](https://github.com/amirlanesman/tadiran-ac-esphome). Byte 3 is zero in
+every known capture. The code for a turn-on timer is unknown.
 
 The unit tests check the encoder against SmartIR's recordings of the real remote
 (`app/src/test/resources/smartir_1345.ir`, from

@@ -95,11 +95,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         val timer = AcTimer(System.currentTimeMillis() + minutes * 60_000L, turnOn)
         AcTimer.schedule(getApplication(), timer)
         status = "Timer set: ${timer.describe()}"
+        if (state.power) resend() // Tell the AC.
     }
 
     override fun cancelTimer() {
         AcTimer.cancel(getApplication())
         status = "Timer cancelled"
+        if (state.power) resend() // A frame without a timer.
     }
 
     /** Sends a hand-edited frame from the lab screen. */
@@ -129,7 +131,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         state.save(prefs)
     }
 
-    private suspend fun transmitState() = transmit(TadiranProtocol.encode(state), state.describe())
+    private suspend fun transmitState(): Boolean {
+        val offTimer = timer?.takeIf { state.power && !it.turnOn }
+        return transmit(
+            TadiranProtocol.encode(state, offTimer?.offInMinutes()),
+            listOfNotNull(state.describe(), offTimer?.describe()).joinToString(" · "),
+        )
+    }
 
     /** Sends [frame] and reports it as [label]; returns whether it was sent. */
     private suspend fun transmit(frame: ByteArray, label: String): Boolean {

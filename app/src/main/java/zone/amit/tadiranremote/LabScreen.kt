@@ -32,11 +32,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** The bytes the lab can edit, and which of their bits are already decoded (shown dimmer). */
-private val KNOWN_BITS = listOf(0x00, 0x77, 0x7E, 0x00, 0x00, 0xF0, 0xC3)
+private val KNOWN_BITS = listOf(0x00, 0x77, 0x7E, 0x00, 0xFF, 0xF0, 0xC3)
 
 /**
- * Sends the current state with chosen bits flipped, to find the off-timer by watching how
- * the AC reacts.
+ * Sends the current state with chosen bits flipped, to find what the undecoded bits do by
+ * watching how the AC reacts.
  */
 @Composable
 fun LabScreen(vm: RemoteViewModel, onBack: () -> Unit) {
@@ -57,13 +57,13 @@ fun LabScreen(vm: RemoteViewModel, onBack: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Text("Lab: timer probe", style = MaterialTheme.typography.titleLarge)
+                Text("Lab", style = MaterialTheme.typography.titleLarge)
             }
             Text(
                 "Sends the remote's current state (${vm.state.describe()}) with the bits you tap flipped. " +
-                    "Dim bits are already decoded. Turn the AC on in the main screen first, then flip bits in " +
-                    "bytes 3-6, send, and watch the AC's panel. The known settings use two bits " +
-                    "or more, so try combinations. \"Send normal\" goes back to the plain state.",
+                    "Dim bits are already decoded. Turn the AC on in the main screen first, then flip bits, " +
+                    "send, and watch the AC's panel. Similar remotes can also change service settings, " +
+                    "so go one step at a time. \"Send normal\" goes back to the plain state.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),

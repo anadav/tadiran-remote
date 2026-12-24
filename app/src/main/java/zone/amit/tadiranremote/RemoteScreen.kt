@@ -301,7 +301,8 @@ private fun TimerSheet(
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             Text("Timer", style = MaterialTheme.typography.titleLarge)
             Text(
-                "The phone sends the code at that time, so leave it facing the AC.",
+                if (turnOn) "The phone sends the code at that time, so leave it facing the AC."
+                else "Sets the AC's own timer. The phone also sends Off at that time, as a backup.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),

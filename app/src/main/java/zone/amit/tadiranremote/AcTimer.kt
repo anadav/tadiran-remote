@@ -9,18 +9,27 @@ import android.content.SharedPreferences
 import android.os.Build
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 const val PREFS = "ac_state"
 
 /** A timer the phone could not fire on time is still sent if it is at most this late. */
 private const val MAX_LATE_MS = 15 * 60_000L
 
-/** A pending "turn the AC on/off at [atMillis]" sent by the phone itself. */
+/**
+ * A pending "turn the AC on/off at [atMillis]". The phone sends the code at that time. While an
+ * off-timer is pending, every frame also carries it, so the AC turns itself off even without
+ * the phone.
+ */
 data class AcTimer(val atMillis: Long, val turnOn: Boolean) {
     fun describe(): String {
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(atMillis))
         return "${if (turnOn) "On" else "Off"} at $time"
     }
+
+    /** What to pass to [TadiranProtocol.encode]; null for an on-timer, which only the phone handles. */
+    fun offInMinutes(): Int? =
+        if (turnOn) null else ((atMillis - System.currentTimeMillis()) / 60_000.0).roundToInt()
 
     companion object {
         private const val KEY_AT = "timer_at"

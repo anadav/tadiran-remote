@@ -68,6 +68,19 @@ class TadiranProtocolTest {
         assertEquals("01 21 36 00 00 C0 C0 25", TadiranProtocol.hex(off))
     }
 
+    /** The first frame has the same byte 4 and power as one that made a TAC 297 unit show 1 hour. */
+    @Test
+    fun offTimerCountsTenMinuteUnits() {
+        val cool = AcState(power = true)
+        fun frame(state: AcState, minutes: Int?) = TadiranProtocol.hex(TadiranProtocol.encode(state, minutes))
+        assertEquals("01 41 30 00 08 23 00 16", frame(cool, 80))
+        assertEquals("01 41 30 00 03 23 00 11", frame(cool, 30))
+        assertEquals("01 41 30 00 06 23 00 14", frame(cool, 57))
+        assertEquals("01 41 30 00 01 23 00 0F", frame(cool, 0))
+        assertEquals("01 41 30 00 90 23 00 17", frame(cool, 48 * 60))
+        assertEquals(frame(cool.copy(power = false), null), frame(cool.copy(power = false), 60))
+    }
+
     /** Lo and Hi from the Amcor remote (IRremoteESP8266 issue #834), apart from byte 5's low nibble. */
     @Test
     fun turboMatchesAmcorCaptures() {

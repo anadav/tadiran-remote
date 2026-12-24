@@ -9,24 +9,22 @@ package zone.amit.tadiranremote
  *   1  fan << 4 | mode          mode: 1 Cool, 2 Heat, 3 Fan, 4 Dry, 5 Auto
  *                               fan:  1 Low, 2 Mid, 3 High, 4 Auto
  *   2  temperature << 1         °C
- *   3  0x00                     unknown (off-timer?)
- *   4  0x00                     unknown (off-timer?)
- *   5  power << 4 | energy      power: 0x3 on, 0xC off; energy: see [encode]
+ *   3  0x00                     unknown
+ *   4  off-timer                time left, in 10-minute units; 0 without a timer
+ *   5  power << 4 | energy      power: 0x3 on, 0x2 on with off-timer, 0xC off;
+ *                               energy: see [encode]
  *   6  swing (bits 6-7) | turbo (bits 0-1)
  *   7  sum of the nibbles of bytes 0-6
  *
- * The off-timer ("השהיה") is in the signal: the remote sets it in half-hour steps, sends it
- * once when confirmed, and the AC then shows it. The encoding is unknown; bytes 3-4 are zero
- * in every public capture, none of which was made with the timer set. The best lead is a
- * comment in github.com/amirlanesman/tadiran-ac-esphome (same layout, probably the wired
- * link): byte 4 = "timer settings", byte 3 = "shabat mode", power 0x2 = "on timer". So try
- * power 0x2 together with a half-hour count in byte 4. Not tested yet.
+ * Off-timer ("השהיה"): power 0x2 instead of 0x3, and the time left in byte 4, in 10-minute
+ * units. Found by probing a TAC 297 unit (2026-12): byte 4 = 8, 16 and 32 made it show 1, 2
+ * and 5 hours (1:20, 2:40 and 5:20 without the minutes). The lead came from a comment in
+ * github.com/amirlanesman/tadiran-ac-esphome, which also calls byte 3 "shabat mode".
  *
  * Observed on a TAC 297 unit (2026-10): swing and turbo frames are accepted (the AC
  * beeps) but change nothing; flipping single bits in bytes 3-5 changes nothing visible;
  * a frame with byte 6 bits 4 and 5 both set is ignored. Turbo was tested only with the
- * selected temperature, not with the 12°/32° that [encode] sends now. Those single-bit
- * tests do not rule out a timer that needs several bits, and never touched the power nibble.
+ * selected temperature, not with the 12°/32° that [encode] sends now.
  *
  * Timings are round values within the range of the SmartIR captures; the AC accepts them.
  */
@@ -42,10 +40,15 @@ object TadiranProtocol {
     private const val GAP = 25000
     private const val FRAMES = 2
 
+    private const val MAX_OFF_TIMER = 144 // 24 hours
     private const val TURBO_COOL_TEMP = 12
     private const val TURBO_HEAT_TEMP = 32
 
-    fun encode(state: AcState): ByteArray {
+    /** With [offInMinutes], an AC that is on turns itself off after that time (to the nearest 10 minutes). */
+    fun encode(state: AcState, offInMinutes: Int? = null): ByteArray {
+        val offTimer =
+            if (state.power && offInMinutes != null) ((offInMinutes + 5) / 10).coerceIn(1, MAX_OFF_TIMER) else 0
+        val power = if (!state.power) 0xC0 else if (offTimer > 0) 0x20 else 0x30
         val fixedSpeedCoolHeat =
             (state.mode == Mode.Cool || state.mode == Mode.Heat) && state.fan != Fan.Auto
         val turbo = state.turbo && state.turboApplies
@@ -60,10 +63,10 @@ object TadiranProtocol {
             fanCode(state.effectiveFan) shl 4 or modeCode(state.mode),
             temp shl 1,
             0x00,
-            0x00,
+            offTimer,
             // Low nibble: on the Tadiran Wind 50 remote it is the energy setting (0 auto, 2 night,
             // 3 none). Here it copies SmartIR 1345: 0 for Cool/Heat at a fixed fan speed, else 3.
-            (if (state.power) 0x30 else 0xC0) or (if (fixedSpeedCoolHeat) 0x0 else 0x3),
+            power or (if (fixedSpeedCoolHeat) 0x0 else 0x3),
             (if (state.swing) 0xC0 else 0) or (if (turbo) 0x03 else 0),
             0,
         )
