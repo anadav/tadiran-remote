@@ -122,7 +122,7 @@ interface RemoteActions {
     fun setTurbo(on: Boolean)
     fun togglePower()
     fun resend()
-    fun setTimer(hour: Int, minute: Int)
+    fun startTimer(timer: AcTimer)
     fun cancelTimer()
 }
 
@@ -282,7 +282,7 @@ fun RemoteContent(
             TimerContent(
                 timer = timer,
                 powerIsOn = state.power,
-                onSet = { hour, minute -> actions.setTimer(hour, minute); timerSheet = false },
+                onSet = { actions.startTimer(it); timerSheet = false },
                 onCancel = { actions.cancelTimer(); timerSheet = false },
             )
         }
@@ -300,7 +300,7 @@ private fun formatMinutes(m: Int): String = listOfNotNull(
 fun TimerContent(
     timer: AcTimer?,
     powerIsOn: Boolean,
-    onSet: (hour: Int, minute: Int) -> Unit,
+    onSet: (AcTimer) -> Unit,
     onCancel: () -> Unit,
 ) {
     val initial = remember {
@@ -321,12 +321,12 @@ fun TimerContent(
         Spacer(Modifier.height(20.dp))
         TimePicker(picker)
         Text(
-            "The AC counts in 10-minute steps, so it may switch up to 5 minutes early or late.",
+            "The AC counts in 10-minute steps, so it may switch up to 5 minutes early or late. The shortest time is 10 minutes.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp),
         )
-        Button(onClick = { onSet(picker.hour, picker.minute) }, Modifier.fillMaxWidth()) {
+        Button(onClick = { onSet(chosen) }, Modifier.fillMaxWidth()) {
             Text("${chosen.describe()} (in ${formatMinutes(chosen.units() * 10)})")
         }
         if (timer != null) {

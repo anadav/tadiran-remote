@@ -9,13 +9,13 @@ import kotlinx.coroutines.withContext
 /** Pause between frames, so that the AC takes them as separate commands. */
 private const val FRAME_GAP_MS = 500L
 
-class IrSender(context: Context) {
+open class IrSender(context: Context) {
     private val ir: ConsumerIrManager? = context.getSystemService(ConsumerIrManager::class.java)
 
-    val available: Boolean
+    open val available: Boolean
         get() = ir?.hasIrEmitter() == true
 
-    suspend fun send(frames: List<ByteArray>) {
+    open suspend fun send(frames: List<ByteArray>) {
         check(available) { "No IR emitter" }
         frames.forEachIndexed { i, frame ->
             if (i > 0) delay(FRAME_GAP_MS)

@@ -29,6 +29,9 @@ data class AcState(
     val turboApplies: Boolean
         get() = mode == Mode.Cool || mode == Mode.Heat
 
+    val turboOn: Boolean
+        get() = turbo && turboApplies
+
     /** The speed the remote really sends: Low in Dry mode, and in Fan mode when Auto is selected. */
     val effectiveFan: Fan
         get() = if (!fanApplies || (fan == Fan.Auto && !autoFanApplies)) Fan.Low else fan
@@ -38,9 +41,8 @@ data class AcState(
         else listOfNotNull(
             mode.name,
             effectiveFan.name.takeIf { fanApplies },
-            "${temp}°",
+            if (turboOn) "turbo" else "${temp}°", // Turbo sends its own temperature.
             "swing".takeIf { swing },
-            "turbo".takeIf { turbo && turboApplies },
         ).joinToString(" · ")
 
     fun save(prefs: SharedPreferences) {

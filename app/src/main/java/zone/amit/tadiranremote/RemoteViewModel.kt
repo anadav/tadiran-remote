@@ -17,20 +17,34 @@ import kotlinx.coroutines.launch
 /** Rapid taps (e.g. + + +) only send the state they end on. */
 private const val DEBOUNCE_MS = 350L
 
-class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
+private const val KEY_CLEAR_UNTIL = "clear_timer_until"
+
+/** How long after its expected time a timer may still be running, if the AC missed a change to it. */
+private const val TIMER_MARGIN_MS = 20 * 60_000L
+
+class RemoteViewModel @JvmOverloads constructor(
+    app: Application,
+    private val sender: IrSender = IrSender(app),
+) : AndroidViewModel(app), RemoteActions {
     private val prefs = app.getSharedPreferences("ac_state", Context.MODE_PRIVATE)
-    private val sender = IrSender(app)
     private var pending: Job? = null
     private var expiry: Job? = null
 
-    /** The AC may still have a timer that is no longer wanted; the next send clears it. */
-    private var mustClearTimer = false
+    /**
+     * Until this time the AC may still have a timer that was cancelled or replaced. The AC never
+     * confirms anything, so every send clears it again until then.
+     */
+    private var clearTimerUntil = prefs.getLong(KEY_CLEAR_UNTIL, 0)
+        set(value) {
+            field = value
+            prefs.edit().putLong(KEY_CLEAR_UNTIL, value).apply()
+        }
 
     var state by mutableStateOf(AcState.load(prefs))
         private set
 
     /** Always switches [state]: setting the power cancels it. */
-    var timer by mutableStateOf(AcTimer.load(prefs)?.takeIf { it.turnOn != state.power })
+    var timer by mutableStateOf(AcTimer.load(prefs))
         private set
 
     var status by mutableStateOf(if (sender.available) "" else "This phone has no IR emitter")
@@ -54,7 +68,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     fun checkTimer() {
         expiry?.cancel()
         val timer = timer ?: return
-        val left = timer.atMillis - System.currentTimeMillis()
+        val left = timer.switchesAtMillis - System.currentTimeMillis()
         if (left > 0) {
             expiry = viewModelScope.launch {
                 delay(left)
@@ -62,20 +76,15 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
             }
         } else {
             update(state.copy(power = timer.turnOn))
-            dropTimer()
+            changeTimer(null)
         }
     }
 
     private fun changeTimer(next: AcTimer?) {
+        timer?.let { clearTimerUntil = maxOf(clearTimerUntil, it.switchesAtMillis + TIMER_MARGIN_MS) }
         timer = next
         AcTimer.save(prefs, next)
         checkTimer()
-    }
-
-    /** The AC rounds the time, so even after it has passed its timer may still be running. */
-    private fun dropTimer() {
-        mustClearTimer = true
-        changeTimer(null)
     }
 
     override fun setMode(mode: Mode) = change { it.copy(mode = mode) }
@@ -89,7 +98,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     override fun setTurbo(on: Boolean) = change { it.copy(turbo = on) }
 
     override fun togglePower() {
-        if (timer != null) dropTimer()
+        if (timer != null) changeTimer(null)
         update(state.copy(power = !state.power))
         resend()
     }
@@ -100,13 +109,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         pending = viewModelScope.launch { transmitState() }
     }
 
-    override fun setTimer(hour: Int, minute: Int) {
-        changeTimer(AcTimer.next(hour, minute, turnOn = !state.power))
+    override fun startTimer(timer: AcTimer) {
+        changeTimer(timer)
         resend()
     }
 
     override fun cancelTimer() {
-        dropTimer()
+        changeTimer(null)
         resend()
     }
 
@@ -115,7 +124,14 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         pending?.cancel()
         pending = viewModelScope.launch {
             val hex = TadiranProtocol.hex(frame)
-            if (transmit(listOf(frame), hex)) probesSent.add(0, hex)
+            if (transmit(listOf(frame), hex)) {
+                probesSent.add(0, hex)
+                // If the probe set a timer, make "Send normal" clear it.
+                TadiranProtocol.timerUnits(frame)?.let {
+                    val end = System.currentTimeMillis() + it * AcTimer.UNIT_MS
+                    clearTimerUntil = maxOf(clearTimerUntil, end + TIMER_MARGIN_MS)
+                }
+            }
         }
     }
 
@@ -141,17 +157,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         state.save(prefs)
     }
 
-    /** The current state, and the timer if there is one to set or clear. */
-    internal fun frames(): List<ByteArray> = TadiranProtocol.frames(
-        state,
-        timer?.units() ?: if (mustClearTimer) TadiranProtocol.CLEAR_TIMER else null,
-    )
-
     private suspend fun transmitState() {
-        val sentTimer = timer
-        val label = listOfNotNull(state.describe(), sentTimer?.describe()).joinToString(" · ")
-        // If the timer ran out during the send, it still has to be cleared.
-        if (transmit(frames(), label) && timer == sentTimer) mustClearTimer = false
+        val sending = timer
+        val units = sending?.units()
+            ?: TadiranProtocol.CLEAR_TIMER.takeIf { System.currentTimeMillis() < clearTimerUntil }
+        val label = listOfNotNull(state.describe(), sending?.describe()).joinToString(" · ")
+        val sent = transmit(TadiranProtocol.frames(state, units), label)
+        if (sent && sending != null && units != null && timer == sending) changeTimer(sending.sent(units))
     }
 
     /** Sends [frames] and reports them as [label]; returns whether they were sent. */

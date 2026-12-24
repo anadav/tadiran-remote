@@ -23,7 +23,7 @@ class ScreenshotTest {
         override fun setTurbo(on: Boolean) {}
         override fun togglePower() {}
         override fun resend() {}
-        override fun setTimer(hour: Int, minute: Int) {}
+        override fun startTimer(timer: AcTimer) {}
         override fun cancelTimer() {}
     }
 
@@ -66,7 +66,7 @@ class ScreenshotTest {
                 TimerContent(
                     timer = AcTimer.next(23, 30, turnOn = false),
                     powerIsOn = true,
-                    onSet = { _, _ -> },
+                    onSet = {},
                     onCancel = {},
                 )
             }

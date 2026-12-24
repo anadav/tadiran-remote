@@ -18,8 +18,8 @@ package zone.amit.tadiranremote
  *
  * Timer ("השהיה"): power 0x2, and the time left in byte 4, in 10-minute units. It switches the
  * AC to the opposite of what it is doing when the frame arrives: one that is on turns off, one
- * that is off stays off and turns on later. Zero time clears the timer; a plain state does
- * not (seen with the AC off). Found by probing a TAC 297 unit (2026-12): byte 4
+ * that is off stays off and turns on later. Zero time clears the timer; a plain Off does
+ * not. Found by probing a TAC 297 unit (2026-12): byte 4
  * = 8, 16 and 32 made it show 1, 2 and 5 hours (1:20, 2:40 and 5:20 without the minutes); with
  * the AC off, power 0x8, 0x4 and 0xD did nothing. The lead came from a comment in
  * github.com/amirlanesman/tadiran-ac-esphome, which also calls byte 3 "shabat mode".
@@ -60,7 +60,7 @@ object TadiranProtocol {
         val power = if (timerUnits != null) 0x20 else if (state.power) 0x30 else 0xC0
         val fixedSpeedCoolHeat =
             (state.mode == Mode.Cool || state.mode == Mode.Heat) && state.fan != Fan.Auto
-        val turbo = state.turbo && state.turboApplies
+        val turbo = state.turboOn
         // Remotes that have turbo send it as a temperature past the end of the scale.
         val temp = when {
             !turbo -> state.temp
@@ -82,6 +82,10 @@ object TadiranProtocol {
         )
         return withChecksum(ByteArray(FRAME_BYTES) { bytes[it].toByte() })
     }
+
+    /** The time in a timer frame, in units of 10 minutes; null for any other frame. */
+    fun timerUnits(frame: ByteArray): Int? =
+        if (frame[5].toInt() and 0xF0 == 0x20) frame[4].toInt() and 0xFF else null
 
     /** Returns a copy of [frame] with byte 7 set to the checksum of bytes 0-6. */
     fun withChecksum(frame: ByteArray): ByteArray =

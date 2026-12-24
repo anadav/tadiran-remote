@@ -25,8 +25,10 @@ end on.
   codes, which also set the temperature to 12° or 32°; that version is untested.
 - **Timer:** pick the time at which the AC should turn off, or on if it is off now, up to 24
   hours ahead. This sets the AC's own timer (השהיה), so the phone isn't needed after that.
-  The AC counts in 10-minute steps, so it can switch up to 5 minutes early or late. Turning
-  the AC on or off by hand cancels the timer.
+  The AC counts in 10-minute steps, so it can switch up to 5 minutes early or late, and the
+  shortest time is 10 minutes. Turning the AC on or off in the app cancels the timer; the
+  original remote may leave it running. For a while after a timer is cancelled, the app
+  repeats the cancellation with every change, in case the AC missed it (two beeps).
 - **Lab** (flask icon) sends the current state with chosen bits flipped, to find out what
   the undecoded bits do. This is how the AC's timer was found.
 
@@ -69,8 +71,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Pushing a `v*` tag makes CI build a signed release APK and attach it to a GitHub release.
-Signing uses the `SIGNING_*` repository secrets. Local release builds read the same
-variables from the environment.
+Signing uses the `SIGNING_*` repository secrets. Local release builds read
+`SIGNING_KEYSTORE` (a path to the keystore), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`
+and `SIGNING_KEY_PASSWORD` from the environment, and use the debug key if it isn't set.
 
 ## License
 
