@@ -122,7 +122,7 @@ interface RemoteActions {
     fun setTurbo(on: Boolean)
     fun togglePower()
     fun resend()
-    fun setTimer(hour: Int, minute: Int, turnOn: Boolean)
+    fun setTimer(hour: Int, minute: Int)
     fun cancelTimer()
 }
 
@@ -282,7 +282,7 @@ fun RemoteContent(
             TimerContent(
                 timer = timer,
                 powerIsOn = state.power,
-                onSet = { hour, minute, turnOn -> actions.setTimer(hour, minute, turnOn); timerSheet = false },
+                onSet = { hour, minute -> actions.setTimer(hour, minute); timerSheet = false },
                 onCancel = { actions.cancelTimer(); timerSheet = false },
             )
         }
@@ -294,48 +294,40 @@ private fun formatMinutes(m: Int): String = listOfNotNull(
     "${m % 60} min".takeIf { m < 60 || m % 60 != 0 },
 ).joinToString(" ")
 
-/** Asks for a clock time, and shows how far away it is. */
+/** Asks when the AC should switch, as a clock time, and shows how far away that is. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimerContent(
     timer: AcTimer?,
     powerIsOn: Boolean,
-    onSet: (hour: Int, minute: Int, turnOn: Boolean) -> Unit,
+    onSet: (hour: Int, minute: Int) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var turnOn by remember { mutableStateOf(timer?.turnOn ?: !powerIsOn) }
     val initial = remember {
         if (timer != null) Instant.ofEpochMilli(timer.atMillis).atZone(ZoneId.systemDefault()).toLocalTime()
         else LocalTime.now().plusHours(1).let { it.withMinute(it.minute / 10 * 10) }
     }
     val picker = rememberTimePickerState(initial.hour, initial.minute)
-    val chosen = AcTimer.next(picker.hour, picker.minute, turnOn)
+    val chosen = AcTimer.next(picker.hour, picker.minute, turnOn = !powerIsOn)
 
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(false to "Turn off at", true to "Turn on at").forEachIndexed { i, (on, label) ->
-                SegmentedButton(
-                    selected = turnOn == on,
-                    onClick = { turnOn = on },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                    label = { Text(label) },
-                )
-            }
-        }
+        Text(
+            if (powerIsOn) "Turn off at" else "Turn on at",
+            style = MaterialTheme.typography.titleLarge,
+        )
         Spacer(Modifier.height(20.dp))
         TimePicker(picker)
         Text(
-            if (turnOn != powerIsOn) "Sets the AC's own timer, to the nearest 10 minutes. The phone also sends the code, as a backup."
-            else "The AC is already ${if (powerIsOn) "on" else "off"}, so only the phone will send the code. Leave it facing the AC.",
+            "The AC counts in 10-minute steps, so it may switch up to 5 minutes early or late.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp),
         )
-        Button(onClick = { onSet(picker.hour, picker.minute, turnOn) }, Modifier.fillMaxWidth()) {
-            Text("${chosen.describe()} (in ${formatMinutes(chosen.minutesLeft())})")
+        Button(onClick = { onSet(picker.hour, picker.minute) }, Modifier.fillMaxWidth()) {
+            Text("${chosen.describe()} (in ${formatMinutes(chosen.units() * 10)})")
         }
         if (timer != null) {
             TextButton(onClick = onCancel) { Text("Cancel timer (${timer.describe()})") }

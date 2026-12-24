@@ -1,7 +1,7 @@
 package zone.amit.tadiranremote
 
 import android.app.Application
-import android.content.SharedPreferences
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -18,21 +18,19 @@ import kotlinx.coroutines.launch
 private const val DEBOUNCE_MS = 350L
 
 class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
-    private val prefs = AcTimer.prefs(app)
+    private val prefs = app.getSharedPreferences("ac_state", Context.MODE_PRIVATE)
     private val sender = IrSender(app)
     private var pending: Job? = null
+    private var expiry: Job? = null
 
-    /** The timer was cancelled, but the AC has not been told yet. */
+    /** The AC may still have a timer that is no longer wanted; the next send clears it. */
     private var mustClearTimer = false
-
-    init {
-        AcTimer.restore(app)
-    }
 
     var state by mutableStateOf(AcState.load(prefs))
         private set
 
-    var timer by mutableStateOf(AcTimer.load(prefs))
+    /** Always switches [state]: setting the power cancels it. */
+    var timer by mutableStateOf(AcTimer.load(prefs)?.takeIf { it.turnOn != state.power })
         private set
 
     var status by mutableStateOf(if (sender.available) "" else "This phone has no IR emitter")
@@ -48,27 +46,36 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
 
     val hasEmitter: Boolean get() = sender.available
 
-    // The timer fires in TimerReceiver, possibly while the app is open: pick up its changes.
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-        state = AcState.load(p)
-        timer = AcTimer.load(p)
-        if (key == AcTimer.KEY_LAST_EVENT) showTimerEvent()
-    }
-
     init {
-        showTimerEvent()
-        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+        checkTimer()
     }
 
-    override fun onCleared() {
-        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+    /** Once the timer's time has come, the AC has switched itself. Call when the app is shown. */
+    fun checkTimer() {
+        expiry?.cancel()
+        val timer = timer ?: return
+        val left = timer.atMillis - System.currentTimeMillis()
+        if (left > 0) {
+            expiry = viewModelScope.launch {
+                delay(left)
+                checkTimer()
+            }
+        } else {
+            update(state.copy(power = timer.turnOn))
+            dropTimer()
+        }
     }
 
-    /** Shows what the timer did, once: it may have fired while the app was not running. */
-    private fun showTimerEvent() {
-        val event = prefs.getString(AcTimer.KEY_LAST_EVENT, null) ?: return
-        status = event
-        prefs.edit().remove(AcTimer.KEY_LAST_EVENT).apply()
+    private fun changeTimer(next: AcTimer?) {
+        timer = next
+        AcTimer.save(prefs, next)
+        checkTimer()
+    }
+
+    /** The AC rounds the time, so even after it has passed its timer may still be running. */
+    private fun dropTimer() {
+        mustClearTimer = true
+        changeTimer(null)
     }
 
     override fun setMode(mode: Mode) = change { it.copy(mode = mode) }
@@ -82,6 +89,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
     override fun setTurbo(on: Boolean) = change { it.copy(turbo = on) }
 
     override fun togglePower() {
+        if (timer != null) dropTimer()
         update(state.copy(power = !state.power))
         resend()
     }
@@ -92,17 +100,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         pending = viewModelScope.launch { transmitState() }
     }
 
-    override fun setTimer(hour: Int, minute: Int, turnOn: Boolean) {
-        val timer = AcTimer.next(hour, minute, turnOn)
-        AcTimer.schedule(getApplication(), timer)
-        status = "Timer set: ${timer.describe()}"
-        if (acNeedsChanges) resend()
+    override fun setTimer(hour: Int, minute: Int) {
+        changeTimer(AcTimer.next(hour, minute, turnOn = !state.power))
+        resend()
     }
 
     override fun cancelTimer() {
-        AcTimer.cancel(getApplication())
-        status = "Timer cancelled"
-        mustClearTimer = true
+        dropTimer()
         resend()
     }
 
@@ -117,7 +121,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
 
     /** While the AC is off, it needs changes only if its timer will turn it on. */
     private val acNeedsChanges: Boolean
-        get() = state.power || timer?.turnOn == true
+        get() = state.power || timer != null
 
     private fun change(transform: (AcState) -> AcState) {
         val next = transform(state)
@@ -127,7 +131,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         pending?.cancel()
         pending = viewModelScope.launch {
             delay(DEBOUNCE_MS)
-            // The timer may have turned the AC off meanwhile; don't turn it back on.
+            // The timer may have switched the AC meanwhile.
             if (acNeedsChanges) transmitState()
         }
     }
@@ -137,15 +141,17 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app), RemoteActions {
         state.save(prefs)
     }
 
-    private suspend fun transmitState(): Boolean {
-        val clearing = mustClearTimer && timer == null
-        val timerText = if (clearing) "timer cancelled" else timer?.takeIf { it.changes(state) }?.describe()
-        val sent = transmit(
-            TadiranProtocol.frames(state, timer?.unitsFor(state) ?: if (clearing) TadiranProtocol.CLEAR_TIMER else null),
-            listOfNotNull(state.describe(), timerText).joinToString(" · "),
-        )
-        if (sent) mustClearTimer = false
-        return sent
+    /** The current state, and the timer if there is one to set or clear. */
+    internal fun frames(): List<ByteArray> = TadiranProtocol.frames(
+        state,
+        timer?.units() ?: if (mustClearTimer) TadiranProtocol.CLEAR_TIMER else null,
+    )
+
+    private suspend fun transmitState() {
+        val sentTimer = timer
+        val label = listOfNotNull(state.describe(), sentTimer?.describe()).joinToString(" · ")
+        // If the timer ran out during the send, it still has to be cleared.
+        if (transmit(frames(), label) && timer == sentTimer) mustClearTimer = false
     }
 
     /** Sends [frames] and reports them as [label]; returns whether they were sent. */

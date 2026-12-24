@@ -20,6 +20,11 @@ import androidx.compose.ui.platform.LocalView
 class MainActivity : ComponentActivity() {
     private val vm: RemoteViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        vm.checkTimer()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

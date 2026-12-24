@@ -23,13 +23,10 @@ end on.
   projects. On the TAC 297 unit they were tested on, the AC accepted them (it beeped), but
   they had no visible effect. Turbo has since been changed to match the original Amcor
   codes, which also set the temperature to 12° or 32°; that version is untested.
-- **Timer:** pick the time to turn the AC off or on, up to 24 hours ahead. This sets the AC's
-  own timer (השהיה), rounded to 10 minutes, and the phone also sends the code at that time
-  as a backup. The AC can only time a change, so "turn on" while it is already on is done by
-  the phone alone; leave it facing the AC. The phone uses an alarm-clock alarm (the alarm
-  icon shows in the status bar). After a reboot the alarm is re-scheduled once you unlock
-  the phone; one missed by more than 15 minutes is reported instead of sent. On Xiaomi
-  phones, allow Autostart and set Battery saver to "No restrictions" for the app.
+- **Timer:** pick the time at which the AC should turn off, or on if it is off now, up to 24
+  hours ahead. This sets the AC's own timer (השהיה), so the phone isn't needed after that.
+  The AC counts in 10-minute steps, so it can switch up to 5 minutes early or late. Turning
+  the AC on or off by hand cancels the timer.
 - **Lab** (flask icon) sends the current state with chosen bits flipped, to find out what
   the undecoded bits do. This is how the AC's timer was found.
 

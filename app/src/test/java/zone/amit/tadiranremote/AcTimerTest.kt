@@ -1,37 +1,39 @@
 package zone.amit.tadiranremote
 
-import android.app.AlarmManager
 import android.app.Application
-import android.content.Intent
+import android.content.Context
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+/** Robolectric has no IR emitter, so nothing is sent: a frame stays due in [RemoteViewModel.frames]. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AcTimerTest {
     private val app: Application = RuntimeEnvironment.getApplication()
-    private val prefs = AcTimer.prefs(app)
-    private val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+    private val prefs = app.getSharedPreferences("ac_state", Context.MODE_PRIVATE)
 
-    /** Saves a timer the way a killed app leaves it: in the prefs, with no alarm behind it. */
-    private fun saveWithoutAlarm(minutesFromNow: Int) {
-        AcTimer.schedule(app, AcTimer(System.currentTimeMillis() + minutesFromNow * 60_000L, turnOn = false))
-        alarms.scheduledAlarms.clear()
+    private fun timerIn(minutes: Int, turnOn: Boolean) =
+        AcTimer(System.currentTimeMillis() + minutes * 60_000L, turnOn)
+
+    private fun viewModel(power: Boolean, timer: AcTimer?): RemoteViewModel {
+        AcState(power = power).save(prefs)
+        AcTimer.save(prefs, timer)
+        return RemoteViewModel(app)
     }
 
-    private fun lastEvent() = prefs.getString(AcTimer.KEY_LAST_EVENT, null)
+    /** The power nibble and timer byte of each frame the app would send. */
+    private fun RemoteViewModel.sends() = frames().map { "%X %d".format((it[5].toInt() and 0xFF) shr 4, it[4]) }
 
     @Test
     fun nextPicksTodayOrTomorrow() {
@@ -45,48 +47,49 @@ class AcTimerTest {
 
     @Test
     fun unitsAreTenMinutes() {
-        val on = AcState(power = true)
-        fun units(minutes: Int, turnOn: Boolean = false) =
-            AcTimer(System.currentTimeMillis() + minutes * 60_000L, turnOn).unitsFor(on)
-        assertEquals(3, units(30))
-        assertEquals(6, units(57))
-        assertEquals(1, units(0))
-        assertEquals(144, units(24 * 60))
-        // The AC is already on, so its timer must not switch it.
-        assertEquals(TadiranProtocol.CLEAR_TIMER, units(30, turnOn = true))
-    }
-
-    @Test
-    fun restoreArmsFutureAndSlightlyLateTimers() {
-        for (minutes in listOf(60, -5)) {
-            saveWithoutAlarm(minutes)
-            AcTimer.restore(app)
-            assertEquals(1, alarms.scheduledAlarms.size)
-            assertNotNull(AcTimer.load(prefs))
-            assertNull(lastEvent())
+        for ((minutes, units) in listOf(1 to 1, 14 to 1, 16 to 2, 30 to 3, 57 to 6, 24 * 60 to 144)) {
+            assertEquals("$minutes minutes", units, timerIn(minutes, turnOn = false).units())
         }
     }
 
     @Test
-    fun restoreReportsAMissedTimer() {
-        saveWithoutAlarm(-60)
-        AcTimer.restore(app)
-        assertEquals(0, alarms.scheduledAlarms.size)
-        assertNull(AcTimer.load(prefs))
-        assertTrue(lastEvent()!!.startsWith("Timer missed"))
+    fun everyChangeRepeatsTheTimer() {
+        val on = viewModel(power = true, timerIn(60, turnOn = false))
+        on.stepTemp(+1)
+        assertEquals(listOf("3 0", "2 6"), on.sends())
+        val off = viewModel(power = false, timerIn(30, turnOn = true))
+        off.stepTemp(+1)
+        assertEquals(listOf("C 0", "2 3"), off.sends())
     }
 
-    /** Robolectric has no IR emitter, so the send fails. */
     @Test
-    fun failedTimerKeepsTheOldPowerState() {
-        AcState(power = true).save(prefs)
-        saveWithoutAlarm(0)
-        TimerReceiver().onReceive(app, Intent())
-        assertTrue(AcState.load(prefs).power)
+    fun cancellingClearsTheAcTimer() {
+        val vm = viewModel(power = false, timerIn(60, turnOn = true))
+        vm.cancelTimer()
+        assertEquals(listOf("C 0", "2 0"), vm.sends())
         assertNull(AcTimer.load(prefs))
-        assertTrue(lastEvent()!!.contains("failed"))
-        // Opening the app shows the event once.
-        assertTrue(RemoteViewModel(app).status.contains("failed"))
-        assertNull(lastEvent())
+    }
+
+    /** Otherwise the leftover off-timer would turn the AC back on. */
+    @Test
+    fun switchingByHandCancelsTheTimer() {
+        val vm = viewModel(power = true, timerIn(60, turnOn = false))
+        vm.togglePower()
+        assertNull(vm.timer)
+        assertEquals(listOf("C 0", "2 0"), vm.sends())
+    }
+
+    @Test
+    fun passedTimerSwitchesTheShownState() {
+        val vm = viewModel(power = true, timerIn(-1, turnOn = false))
+        assertFalse(vm.state.power)
+        assertFalse(AcState.load(prefs).power)
+        assertNull(vm.timer)
+        assertTrue(viewModel(power = false, timerIn(-1, turnOn = true)).state.power)
+    }
+
+    @Test
+    fun noTimerSendsOnlyTheState() {
+        assertEquals(listOf("3 0"), viewModel(power = true, timer = null).sends())
     }
 }
