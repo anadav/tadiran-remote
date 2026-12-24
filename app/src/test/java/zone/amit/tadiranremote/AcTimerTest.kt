@@ -117,7 +117,7 @@ class AcTimerTest {
     /** Within the last minutes a change restarts the AC's countdown at its minimum; show that time. */
     @Test
     fun aTimerTooCloseForTheAcMoves() {
-        val vm = viewModel(power = true, timerIn(2, turnOn = false))
+        val vm = viewModel(power = true, timerIn(4, turnOn = false))
         vm.stepTemp(+1)
         assertEquals(listOf("3 0", "2 1"), sends())
         assertEquals(vm.timer!!.switchesAtMillis, vm.timer!!.atMillis)
@@ -132,6 +132,15 @@ class AcTimerTest {
         sends()
         assertNull(vm.timer)
         assertNull(AcTimer.load(prefs))
+
+        sendFails = false
+        vm.startTimer(timerIn(60, turnOn = false))
+        sends()
+        val running = vm.timer
+        sendFails = true
+        vm.startTimer(timerIn(120, turnOn = false))
+        sends()
+        assertEquals(running, vm.timer)
     }
 
     @Test

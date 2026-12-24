@@ -26,7 +26,7 @@ data class AcTimer(val atMillis: Long, val turnOn: Boolean, val switchesAtMillis
     fun sent(units: Int): AcTimer {
         val switchesAt = System.currentTimeMillis() + units * UNIT_MS
         return copy(
-            atMillis = if (switchesAt - atMillis > UNIT_MS / 2 + 60_000) switchesAt else atMillis,
+            atMillis = if (switchesAt - atMillis > UNIT_MS / 2 + 1_000) switchesAt else atMillis,
             switchesAtMillis = switchesAt,
         )
     }

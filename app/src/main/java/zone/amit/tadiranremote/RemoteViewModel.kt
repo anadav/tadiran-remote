@@ -110,10 +110,11 @@ class RemoteViewModel @JvmOverloads constructor(
     }
 
     override fun startTimer(timer: AcTimer) {
+        val before = this.timer
         changeTimer(timer)
         pending?.cancel()
         pending = viewModelScope.launch {
-            if (!transmitState()) changeTimer(null) // The AC never got it.
+            if (!transmitState()) changeTimer(before) // The AC never got the new one.
         }
     }
 
