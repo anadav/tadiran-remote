@@ -33,6 +33,14 @@ class BeepDetectorTest {
         assertEquals(2, silence(3.0).reply(0.5).reply(1.4).count())
     }
 
+    /** Only the second beep of the first reply was recorded. */
+    @Test
+    fun aPartCountsNextToAWholeReply() {
+        assertEquals(2, silence(3.0).tone(3996, 0.0, 0.12).reply(0.9).count())
+        assertEquals(2, silence(3.0).reply(0.5).tone(3996, 1.4, 0.12).count())
+        assertEquals("a click", 1, silence(3.0).reply(0.5).tone(3996, 1.4, 0.03).count())
+    }
+
     @Test
     fun hearsRepliesOverNoise() {
         for (seed in 1L..20L) assertEquals(1, silence(2.0).reply(0.5).noise(1000.0, seed).count())

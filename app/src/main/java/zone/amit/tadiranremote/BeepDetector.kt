@@ -22,21 +22,26 @@ object BeepDetector {
     private val HANN = DoubleArray(WINDOW) { 0.5 - 0.5 * cos(2 * PI * it / WINDOW) }
 
     // In hops of 10 ms. Echoes can fill the pause between the two beeps, so they count as one reply.
-    private const val MAX_PAUSE = 12
-    private val REPLY_LENGTH = 30..70
+    private const val MAX_PAUSE = 16
+    private const val MAX_REPLY = 70
+    private const val MIN_REPLY = 30
+    private const val MIN_PART = 8
 
-    /** The number of replies in [samples]. */
+    /**
+     * The number of replies in [samples]. Once there is a whole reply, a part of one also counts:
+     * noise or a microphone that started late can hide the rest.
+     */
     fun countReplies(samples: ShortArray): Int {
         val beeping = (0..samples.size - WINDOW step HOP).filter { isBeep(samples, it) }.map { it / HOP }
-        var replies = 0
+        val lengths = ArrayList<Int>()
         var start = 0
         for (i in beeping.indices) {
             if (i + 1 < beeping.size && beeping[i + 1] - beeping[i] <= MAX_PAUSE) continue
             val length = beeping[i] - beeping[start] + 1
-            if (length in REPLY_LENGTH && i - start + 1 >= length / 2) replies++
+            if (length <= MAX_REPLY && i - start + 1 >= length / 2) lengths += length
             start = i + 1
         }
-        return replies
+        return if (lengths.any { it >= MIN_REPLY }) lengths.count { it >= MIN_PART } else 0
     }
 
     private fun isBeep(samples: ShortArray, at: Int): Boolean {

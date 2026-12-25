@@ -222,13 +222,13 @@ class RemoteViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Sends [frames], once more if the console stays silent. */
+    /** Sends [frames], once more if the console doesn't reply to all of them. */
     private suspend fun sendAndListen(frames: List<ByteArray>, label: String) {
         var heard: Int? = 0
         for (attempt in 1..2) {
-            status = if (attempt == 1) "Sending: $label" else "No beep yet, trying again: $label"
+            status = if (attempt == 1) "Sending: $label" else "Not confirmed yet, trying again: $label"
             heard = listener.countReplies { sender.send(frames) }
-            if (heard != 0) break
+            if (heard == null || heard >= frames.size) break
         }
         status = when {
             heard == null -> "Sent: $label (can't use the microphone)"

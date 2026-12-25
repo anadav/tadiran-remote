@@ -62,8 +62,9 @@ class ListeningTest {
 
     @Test
     fun aTimerNeedsTwoReplies() {
-        assertTrue(resend(1, timer = true).missed!!.contains("only once"))
+        assertTrue(resend(1, 1, timer = true).missed!!.contains("only once"))
         assertNull(resend(2, timer = true).missed)
+        assertNull(resend(1, 2, timer = true).missed)
     }
 
     @Test
