@@ -87,6 +87,7 @@ class RemoteViewModel @JvmOverloads constructor(
         } else {
             update(state.copy(power = timer.turnOn))
             changeTimer(null)
+            missed = null // "Send again" would send this new state.
         }
     }
 
@@ -99,6 +100,7 @@ class RemoteViewModel @JvmOverloads constructor(
 
     fun listen(on: Boolean) {
         listening = on && listener.allowed
+        missed = null
         prefs.edit().putBoolean(KEY_LISTEN, listening).apply()
         status = when {
             listening -> "Will listen for the AC's beeps"
@@ -228,6 +230,10 @@ class RemoteViewModel @JvmOverloads constructor(
         for (attempt in 1..2) {
             status = if (attempt == 1) "Sending: $label" else "Not confirmed yet, trying again: $label"
             heard = listener.countReplies { sender.send(frames) }
+            if (!listening) { // Switched off meanwhile.
+                status = "Sent: $label"
+                return
+            }
             if (heard == null || heard >= frames.size) break
         }
         status = when {

@@ -14,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** How long to keep listening after the last frame. */
@@ -29,14 +31,17 @@ private const val TOO_LATE_MS = 250L
 open class BeepListener(private val context: Context) {
     private var lastSentAt = 0L
 
+    /** A send that was replaced by a newer one still finishes its frame; the newer one waits for it. */
+    private val sending = Mutex()
+
     open val allowed: Boolean
         get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /** Runs [send] and returns how many replies followed, or null if the microphone didn't work. */
-    open suspend fun countReplies(send: suspend () -> Unit): Int? {
+    open suspend fun countReplies(send: suspend () -> Unit): Int? = sending.withLock {
         // Don't take the reply to the previous command for a reply to this one.
         delay(lastSentAt + REPLY_OVER_MS - SystemClock.elapsedRealtime())
-        return coroutineScope {
+        coroutineScope {
             val stop = AtomicBoolean()
             // Starts while sending: the user may not hold the phone up for long.
             val recording = async(Dispatchers.IO) { record { stop.get() || !isActive } }

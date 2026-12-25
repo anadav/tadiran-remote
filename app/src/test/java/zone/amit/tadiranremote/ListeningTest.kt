@@ -68,6 +68,16 @@ class ListeningTest {
     }
 
     @Test
+    fun switchingOffStopsAsking() {
+        val vm = resend(0, 0)
+        vm.listen(false)
+        assertNull(vm.missed)
+        vm.resend()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Sent: Off", vm.status)
+    }
+
+    @Test
     fun noMicrophoneStillSends() {
         assertTrue(resend(null).status.startsWith("Sent"))
         assertEquals(1, sends)
