@@ -1,6 +1,9 @@
 package zone.amit.tadiranremote
 
+import android.Manifest
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -37,6 +40,8 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -128,7 +133,14 @@ interface RemoteActions {
 
 @Composable
 fun RemoteScreen(vm: RemoteViewModel, onOpenLab: () -> Unit) {
-    RemoteContent(vm.state, vm.timer, vm.status, statusIsError = !vm.hasEmitter, vm, onOpenLab)
+    val askForMicrophone = rememberLauncherForActivityResult(RequestPermission()) { vm.listen(true) }
+    RemoteContent(
+        vm.state, vm.timer, vm.status, statusIsError = !vm.hasEmitter, vm.listening, vm,
+        onToggleListening = {
+            if (vm.listening) vm.listen(false) else askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        },
+        onOpenLab,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -138,7 +150,9 @@ fun RemoteContent(
     timer: AcTimer?,
     status: String,
     statusIsError: Boolean,
+    listening: Boolean,
     actions: RemoteActions,
+    onToggleListening: () -> Unit,
     onOpenLab: () -> Unit,
 ) {
     val idle = MaterialTheme.colorScheme.outline
@@ -169,6 +183,13 @@ fun RemoteContent(
                             if (state.power) "On" else "Off",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = onToggleListening) {
+                        Icon(
+                            if (listening) Icons.Outlined.Mic else Icons.Outlined.MicOff,
+                            contentDescription = if (listening) "Stop listening for beeps" else "Listen for beeps",
+                            tint = if (listening) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = onOpenLab) {

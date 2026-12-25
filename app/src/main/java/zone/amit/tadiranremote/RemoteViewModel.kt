@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 private const val DEBOUNCE_MS = 350L
 
 private const val KEY_CLEAR_UNTIL = "clear_timer_until"
+private const val KEY_LISTEN = "listen_for_beeps"
 
 /** How long after its expected time a timer may still be running, if the AC missed a change to it. */
 private const val TIMER_MARGIN_MS = 20 * 60_000L
@@ -25,6 +26,7 @@ private const val TIMER_MARGIN_MS = 20 * 60_000L
 class RemoteViewModel @JvmOverloads constructor(
     app: Application,
     private val sender: IrSender = IrSender(app),
+    private val listener: BeepListener = BeepListener(app),
 ) : AndroidViewModel(app), RemoteActions {
     private val prefs = app.getSharedPreferences("ac_state", Context.MODE_PRIVATE)
     private var pending: Job? = null
@@ -50,7 +52,11 @@ class RemoteViewModel @JvmOverloads constructor(
     var status by mutableStateOf(if (sender.available) "" else "This phone has no IR emitter")
         private set
 
-    /** Increments after every successful transmission, so the UI can give haptic feedback. */
+    /** Listen for the console's beeps after sending, to check that it got the command. */
+    var listening by mutableStateOf(prefs.getBoolean(KEY_LISTEN, false) && listener.allowed)
+        private set
+
+    /** Increments after every successful transmission (that was heard, if [listening]), so the UI can give haptic feedback. */
     var sentCount by mutableIntStateOf(0)
         private set
 
@@ -85,6 +91,16 @@ class RemoteViewModel @JvmOverloads constructor(
         timer = next
         AcTimer.save(prefs, next)
         checkTimer()
+    }
+
+    fun listen(on: Boolean) {
+        listening = on && listener.allowed
+        prefs.edit().putBoolean(KEY_LISTEN, listening).apply()
+        status = when {
+            listening -> "Will listen for the AC's beeps"
+            on -> "Not allowed to use the microphone"
+            else -> "Not listening for the AC's beeps"
+        }
     }
 
     override fun setMode(mode: Mode) = change { it.copy(mode = mode) }
@@ -179,9 +195,13 @@ class RemoteViewModel @JvmOverloads constructor(
             return false
         }
         return try {
-            sender.send(frames)
-            sentCount++
-            status = "Sent: $label"
+            if (listening) {
+                sendAndListen(frames, label)
+            } else {
+                sender.send(frames)
+                sentCount++
+                status = "Sent: $label"
+            }
             true
         } catch (e: CancellationException) {
             throw e // Replaced by a newer send, which reports its own result.
@@ -189,5 +209,22 @@ class RemoteViewModel @JvmOverloads constructor(
             status = "Send failed: ${e.message}"
             false
         }
+    }
+
+    /** Sends [frames], once more if the console stays silent. */
+    private suspend fun sendAndListen(frames: List<ByteArray>, label: String) {
+        var heard: Int? = 0
+        for (attempt in 1..2) {
+            status = if (attempt == 1) "Sending: $label" else "No beep, sending again: $label"
+            heard = listener.countReplies { sender.send(frames) }
+            if (heard != 0) break
+        }
+        status = when {
+            heard == null -> "Sent: $label (can't use the microphone)"
+            heard == 0 -> "No beep heard. Point at the AC and resend: $label"
+            heard < frames.size -> "Heard only $heard of ${frames.size} replies: $label"
+            else -> "Confirmed: $label"
+        }
+        if (heard != 0) sentCount++
     }
 }

@@ -29,7 +29,10 @@ class ScreenshotTest {
 
     @Composable
     private fun Remote(state: AcState, status: String, timer: AcTimer? = null) = AppTheme {
-        RemoteContent(state, timer, status, statusIsError = false, NoActions, onOpenLab = {})
+        RemoteContent(
+            state, timer, status, statusIsError = false, listening = false, NoActions,
+            onToggleListening = {}, onOpenLab = {},
+        )
     }
 
     @Test

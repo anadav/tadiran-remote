@@ -29,7 +29,10 @@ end on.
   shortest time is 10 minutes, also when you change a setting shortly before. Turning the
   AC on or off in the app cancels the timer; the original remote may leave it running. For a
   while after a timer is cancelled, the app repeats the cancellation with every change, in
-  case the AC missed it (two beeps).
+  case the AC missed it, so the AC beeps more.
+- **Listening** (microphone icon, off by default): after sending, the app listens for the
+  AC console's beeps, and sends once more if it hears none. The sound is analysed on the
+  phone and not stored. It expects the TAC 297 console's reply, two short 4 kHz beeps.
 - **Lab** (flask icon) sends the current state with chosen bits flipped, to find out what
   the undecoded bits do. This is how the AC's timer was found.
 
