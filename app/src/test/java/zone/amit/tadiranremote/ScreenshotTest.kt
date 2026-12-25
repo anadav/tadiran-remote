@@ -25,12 +25,13 @@ class ScreenshotTest {
         override fun resend() {}
         override fun startTimer(timer: AcTimer) {}
         override fun cancelTimer() {}
+        override fun dismissMissed() {}
     }
 
     @Composable
-    private fun Remote(state: AcState, status: String, timer: AcTimer? = null) = AppTheme {
+    private fun Remote(state: AcState, status: String, timer: AcTimer? = null, missed: String? = null) = AppTheme {
         RemoteContent(
-            state, timer, status, statusIsError = false, listening = false, NoActions,
+            state, timer, status, statusIsError = false, missed, listening = missed != null, NoActions,
             onToggleListening = {}, onOpenLab = {},
         )
     }
@@ -48,6 +49,14 @@ class ScreenshotTest {
             "Sent: Heat · Low · 21° · swing",
             // 23:30 local time on some day; only the clock time is shown.
             timer = AcTimer(java.util.Calendar.getInstance().apply { set(2026, 9, 3, 23, 30) }.timeInMillis, turnOn = false),
+        )
+    }
+
+    @Test
+    fun missed() = captureRoboImage("build/screenshots/missed.png") {
+        Remote(
+            AcState(power = true), "", timer = AcTimer.next(23, 30, turnOn = false),
+            missed = "I didn't hear the AC beep. It may still be on its old settings.",
         )
     }
 

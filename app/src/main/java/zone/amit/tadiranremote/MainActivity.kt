@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var lab by rememberSaveable { mutableStateOf(false) }
-            SentHaptics(vm.sentCount)
+            SentHaptics(vm.sentCount, vm.missed)
             AppTheme {
                 if (lab) LabScreen(vm, onBack = { lab = false })
                 else RemoteScreen(vm, onOpenLab = { lab = true })
@@ -39,9 +39,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Vibrates when [sentCount] goes up, but not when the screen is merely rebuilt. */
+/** Vibrates when [sentCount] goes up, but not when the screen is merely rebuilt, and differently for [missed]. */
 @Composable
-private fun SentHaptics(sentCount: Int) {
+private fun SentHaptics(sentCount: Int, missed: String?) {
     val view = LocalView.current
     var seen by remember { mutableIntStateOf(sentCount) }
     LaunchedEffect(sentCount) {
@@ -52,5 +52,13 @@ private fun SentHaptics(sentCount: Int) {
             )
         }
         seen = sentCount
+    }
+    LaunchedEffect(missed) {
+        if (missed != null) {
+            view.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT
+                else HapticFeedbackConstants.LONG_PRESS
+            )
+        }
     }
 }

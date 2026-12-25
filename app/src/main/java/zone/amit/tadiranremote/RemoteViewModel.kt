@@ -56,6 +56,10 @@ class RemoteViewModel @JvmOverloads constructor(
     var listening by mutableStateOf(prefs.getBoolean(KEY_LISTEN, false) && listener.allowed)
         private set
 
+    /** Why the AC may not have got the last command, if [listening] and it didn't reply as expected. */
+    var missed by mutableStateOf<String?>(null)
+        private set
+
     /** Increments after every successful transmission (that was heard, if [listening]), so the UI can give haptic feedback. */
     var sentCount by mutableIntStateOf(0)
         private set
@@ -101,6 +105,11 @@ class RemoteViewModel @JvmOverloads constructor(
             on -> "Not allowed to use the microphone"
             else -> "Not listening for the AC's beeps"
         }
+    }
+
+    /** The user knows that the AC got the command. */
+    override fun dismissMissed() {
+        missed = null
     }
 
     override fun setMode(mode: Mode) = change { it.copy(mode = mode) }
@@ -150,6 +159,7 @@ class RemoteViewModel @JvmOverloads constructor(
                 clearTimerUntil = maxOf(clearTimerUntil, end + TIMER_MARGIN_MS)
             }
             if (transmit(listOf(frame), hex)) probesSent.add(0, hex)
+            missed = null // The main screen would offer to send the state, not the probe.
         }
     }
 
@@ -190,6 +200,7 @@ class RemoteViewModel @JvmOverloads constructor(
 
     /** Sends [frames] and reports them as [label]; returns whether they were sent. */
     private suspend fun transmit(frames: List<ByteArray>, label: String): Boolean {
+        missed = null
         if (!sender.available) {
             status = "This phone has no IR emitter"
             return false
@@ -215,16 +226,20 @@ class RemoteViewModel @JvmOverloads constructor(
     private suspend fun sendAndListen(frames: List<ByteArray>, label: String) {
         var heard: Int? = 0
         for (attempt in 1..2) {
-            status = if (attempt == 1) "Sending: $label" else "No beep, sending again: $label"
+            status = if (attempt == 1) "Sending: $label" else "No beep yet, trying again: $label"
             heard = listener.countReplies { sender.send(frames) }
             if (heard != 0) break
         }
         status = when {
             heard == null -> "Sent: $label (can't use the microphone)"
-            heard == 0 -> "No beep heard. Point at the AC and resend: $label"
-            heard < frames.size -> "Heard only $heard of ${frames.size} replies: $label"
-            else -> "Confirmed: $label"
+            heard < frames.size -> "Not confirmed: $label"
+            else -> "The AC got it: $label"
         }
-        if (heard != 0) sentCount++
+        missed = when {
+            heard == null || heard >= frames.size -> null
+            heard == 0 -> "I didn't hear the AC beep. It may still be on its old settings."
+            else -> "The AC beeped only once for two commands. Check the timer on its display."
+        }
+        if (missed == null) sentCount++
     }
 }

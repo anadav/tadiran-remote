@@ -5,6 +5,7 @@ import android.os.Looper
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,24 +46,24 @@ class ListeningTest {
 
     @Test
     fun aReplyConfirms() {
-        assertEquals("Confirmed: Off", resend(1).status)
+        assertEquals("The AC got it: Off", resend(1).status)
         assertEquals(1, sends)
     }
 
     @Test
     fun silenceSendsOnceMore() {
-        assertEquals("Confirmed: Off", resend(0, 1).status)
+        assertEquals("The AC got it: Off", resend(0, 1).status)
         assertEquals(2, sends)
         val vm = resend(0, 0)
-        assertTrue(vm.status, vm.status.startsWith("No beep heard"))
+        assertTrue(vm.missed!!.contains("didn't hear"))
         assertEquals(0, vm.sentCount)
         assertEquals(4, sends)
     }
 
     @Test
     fun aTimerNeedsTwoReplies() {
-        assertTrue(resend(1, timer = true).status.startsWith("Heard only 1 of 2"))
-        assertTrue(resend(2, timer = true).status.startsWith("Confirmed"))
+        assertTrue(resend(1, timer = true).missed!!.contains("only once"))
+        assertNull(resend(2, timer = true).missed)
     }
 
     @Test

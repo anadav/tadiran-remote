@@ -129,13 +129,14 @@ interface RemoteActions {
     fun resend()
     fun startTimer(timer: AcTimer)
     fun cancelTimer()
+    fun dismissMissed()
 }
 
 @Composable
 fun RemoteScreen(vm: RemoteViewModel, onOpenLab: () -> Unit) {
     val askForMicrophone = rememberLauncherForActivityResult(RequestPermission()) { vm.listen(true) }
     RemoteContent(
-        vm.state, vm.timer, vm.status, statusIsError = !vm.hasEmitter, vm.listening, vm,
+        vm.state, vm.timer, vm.status, statusIsError = !vm.hasEmitter, vm.missed, vm.listening, vm,
         onToggleListening = {
             if (vm.listening) vm.listen(false) else askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         },
@@ -150,6 +151,7 @@ fun RemoteContent(
     timer: AcTimer?,
     status: String,
     statusIsError: Boolean,
+    missed: String?,
     listening: Boolean,
     actions: RemoteActions,
     onToggleListening: () -> Unit,
@@ -285,12 +287,16 @@ fun RemoteContent(
                     RoundIconButton(Icons.Filled.Refresh, "Resend", accent, onClick = actions::resend)
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    status.ifEmpty { "Point the phone at the AC" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (statusIsError) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (missed != null) {
+                    MissedCard(missed, onDismiss = actions::dismissMissed, onSendAgain = actions::resend)
+                } else {
+                    Text(
+                        status.ifEmpty { "Point the phone at the AC" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (statusIsError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -306,6 +312,28 @@ fun RemoteContent(
                 onSet = { actions.startTimer(it); timerSheet = false },
                 onCancel = { actions.cancelTimer(); timerSheet = false },
             )
+        }
+    }
+}
+
+/** Says that a command may not have arrived, and what to do about it. */
+@Composable
+private fun MissedCard(message: String, onDismiss: () -> Unit, onSendAgain: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 8.dp)) {
+            Text(message, style = MaterialTheme.typography.bodyMedium)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) { Text("It's fine") }
+                Button(onClick = onSendAgain) { Text("Send again") }
+            }
         }
     }
 }
